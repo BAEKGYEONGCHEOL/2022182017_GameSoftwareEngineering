@@ -517,11 +517,11 @@ void Game::Reset()
 	m_Vitality = 1;
 	m_PlayerMaxHealth = 100.0f;
 	m_LevelUpFlash = 0.0f;
-	for (int engineIndex = 0; engineIndex < 4; ++engineIndex)
+	for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
 		m_LevelEngineActive[engineIndex] = false;
 	m_LevelControlPosition = {0.0f, 0.0f};
 	// 127 x 127 is approximately eight times the walkable design area of the old 45 x 45 map.
-	m_FirstLevelSize = 127;
+	m_FirstLevelSize = 127 * 8;
 	m_LevelSeed = static_cast<unsigned int>(std::time(NULL));
 	m_FirstLevelTiles.clear();
 	m_FirstLevelFloorVisuals.clear();
@@ -948,6 +948,9 @@ void Game::UpdateEnemies(float deltaSeconds)
 		if (!enemy.active || enemy.health <= 0)
 			continue;
 		enemy.moving = false;
+		if (m_Mode == FirstLevel && Length(m_Player.x - enemy.position.x,
+				m_Player.y - enemy.position.y) > 36.0f)
+			continue;
 		enemy.attackCooldown = std::max(0.0f, enemy.attackCooldown - deltaSeconds);
 
 		WorldPoint target = m_Player;
@@ -1106,6 +1109,10 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 	{
 		LevelSurvivor& survivor = survivors[survivorIndex];
 		if (survivor.health <= 0)
+			continue;
+
+		if (m_Mode == FirstLevel && Length(m_Player.x - survivor.position.x,
+				m_Player.y - survivor.position.y) > 36.0f)
 			continue;
 
 		if (m_Mode == FirstLevel)
@@ -1684,7 +1691,7 @@ bool Game::IsBlockedByInteriorFixture(
 			OverlapsObstacle(x, y, radius, cockpit);
 	}
 
-	for (int engineIndex = 0; engineIndex < 4; ++engineIndex)
+	for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
 	{
 		const Obstacle engine = BuildMeshCollision(m_LevelEnginePositions[engineIndex].x,
 			m_LevelEnginePositions[engineIndex].y,
@@ -2036,7 +2043,7 @@ bool Game::AllStoryDocumentsRead() const
 
 bool Game::AreLevelEnginesActive() const
 {
-	for (int engineIndex = 0; engineIndex < 4; ++engineIndex)
+	for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
 		if (!m_LevelEngineActive[engineIndex])
 			return false;
 	return true;
@@ -2049,7 +2056,7 @@ bool Game::AreLevelHostilesCleared() const
 	for (size_t survivorIndex = 0; survivorIndex < m_LevelSurvivors.size(); ++survivorIndex)
 	{
 		const LevelSurvivor& survivor = m_LevelSurvivors[survivorIndex];
-		if (survivor.squadId >= 0 && survivor.health > 0.0f)
+		if (survivor.confused && survivor.health > 0.0f)
 			return false;
 	}
 	return true;
@@ -2086,7 +2093,7 @@ std::wstring Game::ObjectiveText() const
 		if (m_Quest == BoardPersonalShipToNoctis)
 			return L"에레보스: 도킹 구역의 개인 우주선으로 복귀하십시오 [E]";
 		if (!AreLevelEnginesActive())
-			return L"에레보스: 보조 엔진 네 개를 가동하십시오";
+			return L"에레보스: 보조 엔진을 모두 가동하십시오";
 		if (!AreLevelHostilesCleared())
 			return L"에레보스: 공격하는 생존자와 공허종을 처치하십시오";
 		return L"에레보스: 중앙 시스템 제어 장치에서 함선을 복구하십시오 [E]";
@@ -2127,7 +2134,7 @@ std::vector<std::wstring> Game::ObjectiveLines() const
 			return objectives;
 		}
 		int activeEngineCount = 0;
-		for (int engineIndex = 0; engineIndex < 4; ++engineIndex)
+		for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
 			if (m_LevelEngineActive[engineIndex])
 				++activeEngineCount;
 
@@ -2141,7 +2148,7 @@ std::vector<std::wstring> Game::ObjectiveLines() const
 		for (size_t survivorIndex = 0; survivorIndex < m_LevelSurvivors.size(); ++survivorIndex)
 		{
 			const LevelSurvivor& survivor = m_LevelSurvivors[survivorIndex];
-			if (survivor.squadId < 0)
+			if (!survivor.confused)
 				continue;
 			++hostilePanicTotal;
 			if (survivor.health <= 0.0f)
@@ -2153,8 +2160,8 @@ std::vector<std::wstring> Game::ObjectiveLines() const
 			if (m_StoryDocuments[documentIndex].read)
 				++readDocumentCount;
 
-		objectives.push_back(std::wstring(activeEngineCount == 4 ? L"[완료] " : L"[진행] ") +
-			L"보조 엔진 가동  [" + std::to_wstring(activeEngineCount) + L"/4]");
+		objectives.push_back(std::wstring(activeEngineCount == ErebusEngineCount ? L"[완료] " : L"[진행] ") +
+			L"보조 엔진 가동  [" + std::to_wstring(activeEngineCount) + L"/" + std::to_wstring(ErebusEngineCount) + L"]");
 		objectives.push_back(
 			std::wstring(defeatedVoidCount == static_cast<int>(m_Enemies.size()) ? L"[완료] " : L"[진행] ") +
 			L"공허종 제압  [" + std::to_wstring(defeatedVoidCount) + L"/" +
@@ -2162,10 +2169,10 @@ std::vector<std::wstring> Game::ObjectiveLines() const
 		objectives.push_back(std::wstring(defeatedPanicCount == hostilePanicTotal ? L"[완료] " : L"[진행] ") +
 			L"적대 공황 생존자 제압  [" + std::to_wstring(defeatedPanicCount) + L"/" +
 			std::to_wstring(hostilePanicTotal) + L"]");
-		objectives.push_back(std::wstring(AllStoryDocumentsRead() ? L"[완료/선택] " : L"[선택] ") +
+		objectives.push_back(std::wstring(AllStoryDocumentsRead() ? L"[완료] " : L"[진행] ") +
 			L"전쟁 자료 열람  [" + std::to_wstring(readDocumentCount) + L"/" +
 			std::to_wstring(m_StoryDocuments.size()) + L"]");
-		objectives.push_back(AreLevelEnginesActive() && AreLevelHostilesCleared()
+		objectives.push_back(AreLevelEnginesActive() && AreLevelHostilesCleared() && AllStoryDocumentsRead()
 			? L"[가능] 중앙 시스템 제어 장치 사용"
 			: L"[잠김] 중앙 시스템 제어 장치 사용");
 		return objectives;
@@ -2392,7 +2399,7 @@ std::string Game::BuildMonitoringJson() const
 		appendObject("erebus_personal_ship", L"개인 우주선", "erebus", "ship", FirstLevelPersonalShipDockPosition);
 		if (!m_LevelWeaponCollected)
 			appendObject("erebus_weapon", L"펄스 소총", "erebus", "pickup", FirstLevelWeaponPosition);
-		for (int index = 0; index < 4; ++index)
+		for (int index = 0; index < ErebusEngineCount; ++index)
 			if (!m_LevelEngineActive[index])
 				appendObject("erebus_engine_" + std::to_string(index), L"보조 엔진", "erebus", "engine", m_LevelEnginePositions[index]);
 		appendObject("erebus_control", L"시스템 제어 장치", "erebus", "console", m_LevelControlPosition);
@@ -2473,7 +2480,7 @@ void Game::RebuildGameplayMinimapCache()
 	}
 
 	m_FirstLevelMinimapTiles.clear();
-	const int cellSize = 5;
+	const int cellSize = 20;
 	const int halfSize = m_FirstLevelSize / 2;
 	const int cellCount = (m_FirstLevelSize + cellSize - 1) / cellSize;
 	std::vector<int> occupiedCells(static_cast<size_t>(cellCount * cellCount), 0);
@@ -2499,8 +2506,8 @@ void Game::RebuildGameplayMinimapCache()
 			const size_t cellIndex = static_cast<size_t>(cellY * cellCount + cellX);
 			if (occupiedCells[cellIndex] == 0)
 				continue;
-			const float worldX = static_cast<float>(cellX * cellSize - halfSize) + 2.0f;
-			const float worldY = static_cast<float>(cellY * cellSize - halfSize) + 2.0f;
+			const float worldX = static_cast<float>(cellX * cellSize - halfSize) + (cellSize - 1) * 0.5f;
+			const float worldY = static_cast<float>(cellY * cellSize - halfSize) + (cellSize - 1) * 0.5f;
 			m_FirstLevelMinimapTiles.push_back(
 				{{worldX, worldY}, roomCells[cellIndex] != 0 ? 2 : 1, 0.0f});
 		}
@@ -2549,7 +2556,7 @@ std::wstring Game::InteractionText() const
 		if (m_Quest == BoardPersonalShipToNoctis &&
 			IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
 			return L"[E] 개인 우주선으로 노크티스에 귀환";
-		for (int engineIndex = 0; engineIndex < 4; ++engineIndex)
+		for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
 		{
 			if (IsNear(m_LevelEnginePositions[engineIndex], 1.45f))
 				return m_LevelEngineActive[engineIndex] ? L"보조 엔진 가동 중"
@@ -3811,9 +3818,17 @@ void Game::RenderFirstLevel()
 	int screenWidth = m_Renderer->Width();
 	int screenHeight = m_Renderer->Height();
 
-	for (size_t index = 0; index < m_FirstLevelFloorVisuals.size(); ++index)
+	const float visibleRowRadius = (screenWidth * 0.5f + 160.0f) / TileWidth +
+		(screenHeight * 0.5f + 190.0f) / TileHeight;
+	const float firstVisibleRow = m_Player.y - visibleRowRadius;
+	const float lastVisibleRow = m_Player.y + visibleRowRadius;
+	const auto firstFloor = std::lower_bound(m_FirstLevelFloorVisuals.begin(),
+		m_FirstLevelFloorVisuals.end(), firstVisibleRow,
+		[](const MapVisualTile& tile, float row) { return tile.position.y < row; });
+	for (auto tileIt = firstFloor;
+		 tileIt != m_FirstLevelFloorVisuals.end() && tileIt->position.y <= lastVisibleRow; ++tileIt)
 	{
-		const MapVisualTile& tile = m_FirstLevelFloorVisuals[index];
+		const MapVisualTile& tile = *tileIt;
 		ScreenPoint screen = WorldToScreen(tile.position.x, tile.position.y);
 		if (std::fabs(screen.x) > screenWidth * 0.5f + 110.0f ||
 			std::fabs(screen.y) > screenHeight * 0.5f + 110.0f)
@@ -3840,9 +3855,13 @@ void Game::RenderFirstLevel()
 			FloorMeshRotation);
 	}
 
-	for (size_t index = 0; index < m_FirstLevelWallVisuals.size(); ++index)
+	const auto firstWall = std::lower_bound(m_FirstLevelWallVisuals.begin(),
+		m_FirstLevelWallVisuals.end(), firstVisibleRow,
+		[](const WorldPoint& wall, float row) { return wall.y < row; });
+	for (auto wallIt = firstWall;
+		 wallIt != m_FirstLevelWallVisuals.end() && wallIt->y <= lastVisibleRow; ++wallIt)
 	{
-		const WorldPoint position = m_FirstLevelWallVisuals[index];
+		const WorldPoint position = *wallIt;
 		const int neighborOffsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 		for (int side = 0; side < 4; ++side)
 		{
@@ -3908,7 +3927,7 @@ void Game::RenderFirstLevel()
 			});
 	}
 
-	for (int engineIndex = 0; engineIndex < 4; ++engineIndex)
+	for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
 	{
 		const WorldPoint enginePosition = m_LevelEnginePositions[engineIndex];
 		const bool active = m_LevelEngineActive[engineIndex];
@@ -3948,7 +3967,7 @@ void Game::RenderFirstLevel()
 	}
 
 	const bool enginesActive = AreLevelEnginesActive();
-	const bool departureReady = enginesActive && AreLevelHostilesCleared();
+	const bool departureReady = enginesActive && AreLevelHostilesCleared() && AllStoryDocumentsRead();
 	CreateSceneActor("InfectedFlightControl",
 		m_LevelControlPosition.x,
 		m_LevelControlPosition.y,
@@ -3963,7 +3982,7 @@ void Game::RenderFirstLevel()
 				control.y + 92.0f,
 				!enginesActive ? L"감염된 시스템 제어 장치"
 							   : (departureReady ? L"에레보스 시스템 제어 장치 [E]"
-											 : L"시스템 잠금: 적대 개체 제거 필요"),
+											 : L"시스템 잠금: 적대 개체 제거 및 기록 확인 필요"),
 				enginesActive ? 0.34f : 0.90f,
 				enginesActive ? 0.90f : 0.24f,
 				enginesActive ? 0.92f : 0.96f,
@@ -4589,7 +4608,7 @@ void Game::RenderGameplayMinimap()
 	const float panelHeight = 190.0f;
 	const float mapHalfWidth = 111.0f;
 	const float mapHalfHeight = 72.0f;
-	const float worldHalfSize = m_Mode == FirstLevel ? 64.0f : 34.0f;
+	const float worldHalfSize = m_Mode == FirstLevel ? m_FirstLevelSize * 0.5f : 34.0f;
 
 	m_Renderer->DrawDiamond(
 		centerX, centerY, panelWidth + 8.0f, panelHeight + 8.0f, 0.10f, 0.42f, 0.50f, 0.78f);
@@ -4620,8 +4639,8 @@ void Game::RenderGameplayMinimap()
 
 	const std::vector<MapVisualTile>& terrain =
 		m_Mode == FirstLevel ? m_FirstLevelMinimapTiles : m_TutorialMinimapTiles;
-	const float terrainWidth = m_Mode == FirstLevel ? 7.5f : 10.0f;
-	const float terrainHeight = m_Mode == FirstLevel ? 3.8f : 5.0f;
+	const float terrainWidth = m_Mode == FirstLevel ? 4.5f : 10.0f;
+	const float terrainHeight = m_Mode == FirstLevel ? 3.0f : 5.0f;
 	for (size_t index = 0; index < terrain.size(); ++index)
 	{
 		const MapVisualTile& tile = terrain[index];
@@ -4703,7 +4722,7 @@ void Game::RenderGameplayMinimap()
 		for (size_t index = 0; index < m_MagazinePickups.size(); ++index)
 			if (!m_MagazinePickups[index].collected)
 				drawMarker(m_MagazinePickups[index].position, 6.5f, 0.20f, 0.76f, 0.94f, 1.0f);
-		for (int engineIndex = 0; engineIndex < 4; ++engineIndex)
+		for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
 			if (!m_LevelEngineActive[engineIndex])
 				drawMarker(m_LevelEnginePositions[engineIndex], 8.0f, 1.0f, 0.58f, 0.16f, 1.0f);
 		drawMarker(m_LevelControlPosition, 9.0f, 0.22f, 0.84f, 0.94f, 1.0f);

@@ -128,7 +128,7 @@ void Game::UpdateFirstLevel(float deltaSeconds)
 	else if (m_KeyPressed['e'] || m_KeyPressed['E'])
 	{
 		bool interactionHandled = false;
-		for (int engineIndex = 0; engineIndex < 4; ++engineIndex)
+		for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
 		{
 			if (m_LevelEngineActive[engineIndex] ||
 				!IsNear(m_LevelEnginePositions[engineIndex], 1.45f))
@@ -136,13 +136,13 @@ void Game::UpdateFirstLevel(float deltaSeconds)
 			m_LevelEngineActive[engineIndex] = true;
 			interactionHandled = true;
 			int activeCount = 0;
-			for (int countIndex = 0; countIndex < 4; ++countIndex)
+			for (int countIndex = 0; countIndex < ErebusEngineCount; ++countIndex)
 				if (m_LevelEngineActive[countIndex])
 					++activeCount;
-			if (activeCount == 4)
-				SetMessage(L"네 개의 보조 엔진이 모두 가동되었습니다. 중앙 시스템 제어 장치의 감염막이 약해집니다.", 4.0f);
+			if (activeCount == ErebusEngineCount)
+				SetMessage(L"보조 엔진이 모두 가동되었습니다. 중앙 시스템 제어 장치의 감염막이 약해집니다.", 4.0f);
 			else
-				SetMessage(L"보조 엔진 가동: " + std::to_wstring(activeCount) + L" / 4", 2.5f);
+				SetMessage(L"보조 엔진 가동: " + std::to_wstring(activeCount) + L" / " + std::to_wstring(ErebusEngineCount), 2.5f);
 			break;
 		}
 
@@ -150,9 +150,11 @@ void Game::UpdateFirstLevel(float deltaSeconds)
 		{
 			interactionHandled = true;
 			if (!AreLevelEnginesActive())
-				SetMessage(L"시스템 제어 장치가 감염막에 잠겨 있습니다. 보조 엔진 네 개를 모두 가동하십시오.", 4.0f);
+				SetMessage(L"시스템 제어 장치가 감염막에 잠겨 있습니다. 보조 엔진을 모두 가동하십시오.", 4.0f);
 			else if (!AreLevelHostilesCleared())
 				SetMessage(L"항로 안전 확보 실패: 모든 공허종과 공황 분대를 처치해야 합니다.", 4.0f);
+			else if (!AllStoryDocumentsRead())
+				SetMessage(L"출항 전에 에레보스의 현장 기록을 모두 확인하십시오.", 4.0f);
 			else
 			{
 				m_ErebusSystemsOnline = true;
@@ -312,24 +314,38 @@ void Game::GenerateFirstLevel()
 	const int roomCount = sizeof(roomAnchors) / sizeof(roomAnchors[0]);
 
 	std::vector<Room> rooms;
-	for (int roomIndex = 0; roomIndex < roomCount; ++roomIndex)
+	const int sectorsPerAxis = 8;
+	const int homeSector = 4;
+	const int sectorCenters[sectorsPerAxis] = {-446, -334, -222, -111, 0, 148, 297, 446};
+	int sectorStarts[sectorsPerAxis][sectorsPerAxis] = {};
+	for (int sectorY = 0; sectorY < sectorsPerAxis; ++sectorY)
 	{
-		int jitterX = roomIndex == 0 ? 0 : roomJitter(random);
-		int jitterY = roomIndex == 0 ? 0 : roomJitter(random);
-		Room room = {
-			halfSize + static_cast<int>(roomAnchors[roomIndex].x) + jitterX,
-			halfSize + static_cast<int>(roomAnchors[roomIndex].y) + jitterY,
-			roomRadius(random),
-			roomRadius(random),
-		};
-		rooms.push_back(room);
-
-		for (int y = room.centerY - room.halfHeight; y <= room.centerY + room.halfHeight; ++y)
+		for (int sectorX = 0; sectorX < sectorsPerAxis; ++sectorX)
 		{
-			for (int x = room.centerX - room.halfWidth; x <= room.centerX + room.halfWidth; ++x)
+			const int start = static_cast<int>(rooms.size());
+			sectorStarts[sectorY][sectorX] = start;
+			for (int roomIndex = 0; roomIndex < roomCount; ++roomIndex)
 			{
-				if (x > 0 && x < m_FirstLevelSize - 1 && y > 0 && y < m_FirstLevelSize - 1)
-					m_FirstLevelTiles[y * m_FirstLevelSize + x] = 2;
+				int jitterX = roomIndex == 0 ? 0 : roomJitter(random);
+				int jitterY = roomIndex == 0 ? 0 : roomJitter(random);
+				Room room = {
+					halfSize + sectorCenters[sectorX] +
+						static_cast<int>(roomAnchors[roomIndex].x) + jitterX,
+					halfSize + sectorCenters[sectorY] +
+						static_cast<int>(roomAnchors[roomIndex].y) + jitterY,
+					roomRadius(random),
+					roomRadius(random),
+				};
+				rooms.push_back(room);
+
+				for (int y = room.centerY - room.halfHeight; y <= room.centerY + room.halfHeight; ++y)
+				{
+					for (int x = room.centerX - room.halfWidth; x <= room.centerX + room.halfWidth; ++x)
+					{
+						if (x > 0 && x < m_FirstLevelSize - 1 && y > 0 && y < m_FirstLevelSize - 1)
+							m_FirstLevelTiles[y * m_FirstLevelSize + x] = 2;
+					}
+				}
 			}
 		}
 	}
@@ -414,8 +430,30 @@ void Game::GenerateFirstLevel()
 		{19, 20}, {20, 21},
 	};
 	const int connectionCount = sizeof(connections) / sizeof(connections[0]);
+	const int homeStart = sectorStarts[homeSector][homeSector];
 	for (int connectionIndex = 0; connectionIndex < connectionCount; ++connectionIndex)
-		connectRooms(connections[connectionIndex][0], connections[connectionIndex][1]);
+		connectRooms(homeStart + connections[connectionIndex][0],
+			homeStart + connections[connectionIndex][1]);
+	const size_t homePatrolCount = corridorPatrols.size();
+	for (int sectorY = 0; sectorY < sectorsPerAxis; ++sectorY)
+	{
+		for (int sectorX = 0; sectorX < sectorsPerAxis; ++sectorX)
+		{
+			const int start = sectorStarts[sectorY][sectorX];
+			if (start != homeStart)
+			{
+				for (const auto& connection : connections)
+					connectRooms(start + connection[0], start + connection[1]);
+			}
+			if (sectorX > 0)
+				connectRooms(sectorStarts[sectorY][sectorX - 1] + 4, start + 3);
+			if (sectorY > 0)
+				connectRooms(sectorStarts[sectorY - 1][sectorX] + 20, start + 16);
+		}
+	}
+	corridorPatrols.resize(homePatrolCount);
+	// Keep the original placement indices relative to the docking sector.
+	std::rotate(rooms.begin(), rooms.begin() + homeStart, rooms.begin() + homeStart + roomCount);
 
 	// A fixed docking bay in the south-west corner connects the personal ship to Erebus.
 	const int dockX = halfSize - 57;
@@ -480,7 +518,7 @@ void Game::GenerateFirstLevel()
 	m_LevelEnginePositions[1] = toWorld(rooms[4], 2.0f, 0.0f);
 	m_LevelEnginePositions[2] = toWorld(rooms[16], 0.0f, -2.0f);
 	m_LevelEnginePositions[3] = toWorld(rooms[20], 0.0f, 2.0f);
-	for (int engineIndex = 0; engineIndex < 4; ++engineIndex)
+	for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
 		m_LevelEngineActive[engineIndex] = false;
 	m_LevelControlPosition = toWorld(rooms[0], 2.5f, 0.0f);
 	m_LevelInteriorProps = {
@@ -528,7 +566,6 @@ void Game::GenerateFirstLevel()
 		m_LevelSurvivors.push_back(
 			{position, survivorIndex, false, pattern, 3, fear, 0.0f, 0.5f, position, armed, confused, {1.0f, 0.0f}, -1});
 	}
-	AssignSurvivorSquads(m_LevelSurvivors);
 	m_MagazinePickups.clear();
 	const int magazineRoomIndices[] = {0, 1, 3, 5, 6, 9, 11, 15, 18, 21};
 	for (int magazineIndex = 0; magazineIndex < 10; ++magazineIndex)
@@ -558,6 +595,39 @@ void Game::GenerateFirstLevel()
 			0.0f,
 			corridorPatrols[patrolIndex],
 			static_cast<float>(patrolIndex) * 0.73f});
+	const int extraSectors = sectorsPerAxis * sectorsPerAxis - 1;
+	const int extraEnemies = static_cast<int>(m_Enemies.size()) * 3;
+	const int extraMagazines = static_cast<int>(m_MagazinePickups.size()) * 3;
+	const int extraSurvivors = static_cast<int>(m_LevelSurvivors.size()) * 3;
+	int sector = 0;
+	for (int start = roomCount; start < static_cast<int>(rooms.size()); start += roomCount, ++sector)
+	{
+		const int enemies = (sector + 1) * extraEnemies / extraSectors -
+			sector * extraEnemies / extraSectors;
+		for (int index = 0; index < enemies; ++index)
+		{
+			const WorldPoint position = toWorld(rooms[start + 5 + index * 4], 0.0f, 0.0f);
+			m_Enemies.push_back({position, 3, true, 0.0f, position,
+				static_cast<float>(sector + index)});
+		}
+		if ((sector + 1) * extraMagazines / extraSectors > sector * extraMagazines / extraSectors)
+			m_MagazinePickups.push_back({toWorld(rooms[start], -2.2f, 1.8f), false});
+		if ((sector + 1) * extraSurvivors / extraSectors > sector * extraSurvivors / extraSectors)
+		{
+			const WorldPoint position = toWorld(rooms[start + 2], 1.4f, 0.8f);
+			const int id = static_cast<int>(m_LevelSurvivors.size());
+			const bool confused = sector % 4 == 0;
+			m_LevelSurvivors.push_back({position, id, false, id % 10, 3, 0.65f, 0.0f,
+				0.5f, position, confused, confused, {1.0f, 0.0f}, -1});
+		}
+		const Room& serviceRoom = rooms[start + 16];
+		m_LevelInteriorProps.push_back(
+			{toWorld(serviceRoom, -3.5f, 3.5f), "ship_prop_workbench", 10.3f, 0.0f, 0.31f, 0.16f});
+		m_LevelCorpses.push_back(toWorld(rooms[start + 19], -1.6f, -1.0f));
+		if (sector % 8 == 0)
+			m_LevelEnginePositions[4 + sector / 8] = toWorld(serviceRoom, 2.0f, 0.0f);
+	}
+	AssignSurvivorSquads(m_LevelSurvivors);
 	RebuildMonitoringMapCache();
 }
 

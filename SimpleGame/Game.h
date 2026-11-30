@@ -378,8 +378,9 @@ class Game
 	std::vector<StoryDocument> m_StoryDocuments;
 	std::vector<LevelSurvivor> m_LevelSurvivors;
 	std::vector<MagazinePickup> m_MagazinePickups;
-	WorldPoint m_LevelEnginePositions[4];
-	bool m_LevelEngineActive[4];
+	static constexpr int ErebusEngineCount = 12;
+	WorldPoint m_LevelEnginePositions[ErebusEngineCount];
+	bool m_LevelEngineActive[ErebusEngineCount];
 	WorldPoint m_LevelControlPosition;
 	int m_FirstLevelSize;
 	unsigned int m_LevelSeed;
