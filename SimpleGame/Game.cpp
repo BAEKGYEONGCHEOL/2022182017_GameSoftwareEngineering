@@ -20,6 +20,8 @@ namespace
 {
 const float Pi = 3.1415926535f;
 const float ModelForwardAxisCorrection = Pi * 0.5f;
+const float ShipMeshYaw = Pi * 0.25f;
+const float ShipUpHeading = Pi * 0.5f;
 const float TileWidth = 64.0f;
 const float TileHeight = 32.0f;
 const float FloorMeshRotation = Pi * 0.25f;
@@ -535,7 +537,7 @@ void Game::Reset()
 	m_ShipPosition = {0.0f, 0.0f};
 	m_PreviousShipPosition = m_ShipPosition;
 	m_ShipVelocity = {0.0f, 0.0f};
-	m_ShipAngle = Pi * 0.5f;
+	m_ShipAngle = ShipUpHeading;
 	m_ShipHealth = 100.0f;
 	m_ShipImpactFlash = 0.0f;
 	m_TransitionTimer = 0.0f;
@@ -932,8 +934,7 @@ void Game::BeginPersonalShipTravel(int destinationShip)
 	m_ShipPosition = FixedShipPosition(m_CurrentShip);
 	m_PreviousShipPosition = m_ShipPosition;
 	m_ShipVelocity = {0.0f, 0.0f};
-	const WorldPoint destination = FixedShipPosition(destinationShip);
-	m_ShipAngle = std::atan2(destination.y - m_ShipPosition.y, destination.x - m_ShipPosition.x);
+	m_ShipAngle = ShipUpHeading;
 	m_Mode = ShipControl;
 	SetMessage(L"개인 우주선 출항. 방향키로 조종하고 목적지 근처에서 E를 누르십시오.", 5.0f);
 }
@@ -3481,13 +3482,14 @@ void Game::RenderSpace()
 			"replacement_cargo_ship",
 			"replacement_patrol_ship"};
 		const float fixedShipScales[] = {34.0f, 38.0f, 43.0f, 32.0f, 32.0f, 33.0f};
+		const bool isStation = fixedShipIndex == 2;
 		m_ModelLibrary.DrawMesh(m_Renderer,
 			fixedShipMeshes[fixedShipIndex],
 			fixedX,
 			fixedY + 14.0f,
 			fixedShipScales[fixedShipIndex],
-			0.0f,
-			-Pi * 0.5f - std::atan2(0.5f, 1.0f),
+			isStation ? 0.0f : ShipMeshYaw,
+			isStation ? -Pi * 0.5f - std::atan2(0.5f, 1.0f) : ShipUpHeading,
 			1.0f,
 			0.0f,
 			0.0f,
@@ -3513,8 +3515,8 @@ void Game::RenderSpace()
 				transform.x,
 				transform.y,
 				30.0f * transform.scaleX,
-				0.0f,
-				transform.rotation - std::atan2(0.5f, 1.0f),
+				ShipMeshYaw,
+				transform.rotation,
 				1.0f,
 				0.0f,
 				0.0f,
@@ -4236,15 +4238,15 @@ void Game::RenderDestination()
 				transform.x,
 				transform.y,
 				30.0f * transform.scaleX,
-				0.0f,
-				transform.rotation - std::atan2(0.5f, 1.0f),
+				ShipMeshYaw,
+				transform.rotation,
 				1.0f,
 				0.0f,
 				0.0f,
 				0.0f,
 				true);
 		});
-	ship->LocalTransform().rotation = Pi * 0.5f;
+	ship->LocalTransform().rotation = ShipUpHeading;
 	m_SceneGraph.Render();
 	m_Renderer->SetSceneMetrics(m_SceneGraph.VisibleActorCount(),
 		m_SceneGraph.CulledActorCount(),
