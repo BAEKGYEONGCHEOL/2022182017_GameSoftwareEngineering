@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <sstream>
+#include <utility>
 
 bool ModelLibrary::Load()
 {
@@ -53,8 +54,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 		return;
 
 	const bool flattenedCorpse = heightScale < 0.5f;
-	const bool fixedLevelCorpse = meshName == "humanoid_soldier" &&
-		rotation == 1.57f && screenRotation == 0.0f && localRotation == 0.0f;
+	const bool fixedLevelCorpse = meshName == "humanoid_soldier_prone";
 	const bool sharedCharacterPose =
 		(meshName == "humanoid_soldier" || meshName == "humanoid_armed_body" ||
 			meshName == "void_quadruped") &&
@@ -442,6 +442,27 @@ bool ModelLibrary::LoadMeshFile(const char* path)
 				triangle.positions[vertex * 3 + 2] -= baseZ;
 			}
 		}
+	}
+	const auto soldier = m_Meshes.find("humanoid_soldier");
+	if (soldier != m_Meshes.end() && !soldier->second.empty())
+	{
+		// Bake a 90-degree fall about the local X axis and rest the body on the deck.
+		std::vector<MeshTriangle> prone = soldier->second;
+		float minimumHeight = prone.front().positions[1];
+		for (const MeshTriangle& triangle : prone)
+			for (int vertex = 0; vertex < 3; ++vertex)
+				minimumHeight = std::min(minimumHeight, triangle.positions[vertex * 3 + 1]);
+		for (MeshTriangle& triangle : prone)
+		{
+			for (int vertex = 0; vertex < 3; ++vertex)
+			{
+				float* position = triangle.positions + vertex * 3;
+				const float height = position[1] - minimumHeight;
+				position[1] = -position[2];
+				position[2] = height;
+			}
+		}
+		m_Meshes.emplace("humanoid_soldier_prone", std::move(prone));
 	}
 	return !m_Meshes.empty();
 }

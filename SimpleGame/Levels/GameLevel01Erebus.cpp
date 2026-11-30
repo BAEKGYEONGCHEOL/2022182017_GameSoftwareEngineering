@@ -336,6 +336,30 @@ void Game::GenerateFirstLevel()
 					roomRadius(random),
 					roomRadius(random),
 				};
+				if (roomIndex != 0)
+				{
+					const unsigned int layout = random() % 7;
+					if (layout == 0)
+					{
+						room.halfWidth = 12 + static_cast<int>(random() % 5);
+						room.halfHeight = 5;
+					}
+					else if (layout == 1)
+					{
+						room.halfWidth = 5;
+						room.halfHeight = 12 + static_cast<int>(random() % 5);
+					}
+					else if (layout == 2)
+					{
+						room.halfWidth = 11 + static_cast<int>(random() % 4);
+						room.halfHeight = 10 + static_cast<int>(random() % 4);
+					}
+				}
+				// Keep the hull outline inside the grid, including edge-sector hangars.
+				room.halfWidth = (std::min)(room.halfWidth,
+					(std::min)(room.centerX - 1, m_FirstLevelSize - 2 - room.centerX));
+				room.halfHeight = (std::min)(room.halfHeight,
+					(std::min)(room.centerY - 1, m_FirstLevelSize - 2 - room.centerY));
 				rooms.push_back(room);
 
 				for (int y = room.centerY - room.halfHeight; y <= room.centerY + room.halfHeight; ++y)
@@ -430,10 +454,14 @@ void Game::GenerateFirstLevel()
 		{19, 20}, {20, 21},
 	};
 	const int connectionCount = sizeof(connections) / sizeof(connections[0]);
+	const int requiredConnections = roomCount - 1;
 	const int homeStart = sectorStarts[homeSector][homeSector];
 	for (int connectionIndex = 0; connectionIndex < connectionCount; ++connectionIndex)
-		connectRooms(homeStart + connections[connectionIndex][0],
-			homeStart + connections[connectionIndex][1]);
+	{
+		if (connectionIndex < requiredConnections || random() % 5 == 0)
+			connectRooms(homeStart + connections[connectionIndex][0],
+				homeStart + connections[connectionIndex][1]);
+	}
 	const size_t homePatrolCount = corridorPatrols.size();
 	for (int sectorY = 0; sectorY < sectorsPerAxis; ++sectorY)
 	{
@@ -442,12 +470,16 @@ void Game::GenerateFirstLevel()
 			const int start = sectorStarts[sectorY][sectorX];
 			if (start != homeStart)
 			{
-				for (const auto& connection : connections)
-					connectRooms(start + connection[0], start + connection[1]);
+				for (int index = 0; index < connectionCount; ++index)
+				{
+					if (index < requiredConnections || random() % 5 == 0)
+						connectRooms(start + connections[index][0], start + connections[index][1]);
+				}
 			}
-			if (sectorX > 0)
+			const bool connectWest = sectorX > 0 && (sectorY == 0 || random() % 2 == 0);
+			if (connectWest)
 				connectRooms(sectorStarts[sectorY][sectorX - 1] + 4, start + 3);
-			if (sectorY > 0)
+			if (sectorY > 0 && (!connectWest || random() % 5 == 0))
 				connectRooms(sectorStarts[sectorY - 1][sectorX] + 20, start + 16);
 		}
 	}
@@ -596,7 +628,7 @@ void Game::GenerateFirstLevel()
 			corridorPatrols[patrolIndex],
 			static_cast<float>(patrolIndex) * 0.73f});
 	const int extraSectors = sectorsPerAxis * sectorsPerAxis - 1;
-	const int extraEnemies = static_cast<int>(m_Enemies.size()) * 3;
+	const int extraEnemies = 216 - static_cast<int>(m_Enemies.size());
 	const int extraMagazines = static_cast<int>(m_MagazinePickups.size()) * 3;
 	const int extraSurvivors = static_cast<int>(m_LevelSurvivors.size()) * 3;
 	int sector = 0;
@@ -626,6 +658,27 @@ void Game::GenerateFirstLevel()
 		m_LevelCorpses.push_back(toWorld(rooms[start + 19], -1.6f, -1.0f));
 		if (sector % 8 == 0)
 			m_LevelEnginePositions[4 + sector / 8] = toWorld(serviceRoom, 2.0f, 0.0f);
+	}
+
+	// Furnish corners and leave the room centers and corridor axes open.
+	const int furnishedRooms[] = {0, 2, 5, 9, 13, 18, 20};
+	const int paletteSize = 12;
+	for (int start = 0; start < static_cast<int>(rooms.size()); start += roomCount)
+	{
+		for (const int roomIndex : furnishedRooms)
+		{
+			const Room& room = rooms[start + roomIndex];
+			const int paletteIndex = (roomIndex + 3 * (start / roomCount)) % paletteSize;
+			InteriorPropPlacement prop = m_LevelInteriorProps[paletteIndex];
+			const float side = (paletteIndex % 2 == 0) ? 1.0f : -1.0f;
+			prop.position = toWorld(room,
+				side * (static_cast<float>(room.halfWidth) - 1.5f),
+				-side * (static_cast<float>(room.halfHeight) - 1.5f));
+			if (start == 0 ||
+				!IsFirstLevelAreaWalkable(prop.position.x, prop.position.y, 1.0f))
+				continue;
+			m_LevelInteriorProps.push_back(prop);
+		}
 	}
 	AssignSurvivorSquads(m_LevelSurvivors);
 	RebuildMonitoringMapCache();

@@ -3614,6 +3614,17 @@ void Game::DrawLevelSurvivor(const LevelSurvivor& survivor, size_t survivorIndex
 	const ScreenPoint screen = WorldToScreen(survivor.position.x, survivor.position.y);
 	if (survivor.health <= 0)
 	{
+		if (m_Mode == FirstLevel)
+		{
+			const float facing = QuantizeMeshFacing(
+				std::atan2(survivor.aimDirection.y, survivor.aimDirection.x) +
+				ModelForwardAxisCorrection);
+			m_Renderer->DrawSoftShadow(screen.x, screen.y, 54.0f, 12.0f, 0.84f);
+			m_ModelLibrary.DrawMesh(
+				m_Renderer, "humanoid_soldier_prone", screen.x, screen.y, 17.0f, facing);
+			return;
+		}
+
 		WorldPoint deathDirection = survivor.aimDirection;
 		float deathDirectionLength = Length(deathDirection.x, deathDirection.y);
 		if (deathDirectionLength < 0.001f)
@@ -3724,6 +3735,13 @@ void Game::CreateInteriorPropActors(const std::vector<InteriorPropPlacement>& pr
 	for (size_t propIndex = 0; propIndex < props.size(); ++propIndex)
 	{
 		const InteriorPropPlacement prop = props[propIndex];
+		if (m_Mode == FirstLevel)
+		{
+			const ScreenPoint screen = WorldToScreen(prop.position.x, prop.position.y);
+			if (std::fabs(screen.x) > m_Renderer->Width() * 0.5f + 120.0f ||
+				std::fabs(screen.y) > m_Renderer->Height() * 0.5f + 120.0f)
+				continue;
+		}
 		CreateSceneActor("InteriorProp",
 			prop.position.x,
 			prop.position.y,
@@ -4001,14 +4019,15 @@ void Game::RenderFirstLevel()
 		CreateSceneActor("FallenSoldier",
 			position.x,
 			position.y,
-			3.0f,
+			0.0f,
 			1,
 			position.x + position.y,
 			[this](const ActorTransform& transform)
 			{
 				ScreenPoint corpse = WorldToScreen(transform.x, transform.y, transform.height);
 				m_Renderer->DrawSoftShadow(corpse.x, corpse.y - 3.0f, 58.0f, 13.0f, 0.82f);
-				m_ModelLibrary.DrawMesh(m_Renderer, "humanoid_soldier", corpse.x, corpse.y, 18.0f, 1.57f);
+				m_ModelLibrary.DrawMesh(
+					m_Renderer, "humanoid_soldier_prone", corpse.x, corpse.y, 18.0f, Pi * 0.5f);
 			});
 	}
 
