@@ -36,8 +36,8 @@ struct NoctisBuilding
 
 const float NoctisBuildingScale = 20.0f;
 const WorldPoint NoctisRelayCenter = {5.5f, 14.0f};
-// The authored front door faces -Y. Leave room to stand outside the plinth.
-const WorldPoint NoctisRelayEntrance = {5.5f, 8.7f};
+// Turn the authored -Y door toward the open street on the camera-facing side.
+const WorldPoint NoctisRelayEntrance = {5.5f, 19.3f};
 const NoctisBuilding NoctisBuildings[] = {
 	{{-8.0f, -9.0f}, "CITY_01_TerraceHousing_Unpowered", "CITY_01_TerraceHousing_Lit", 2.0f, 3.0f},
 	{{-25.0f, -10.0f}, "CITY_02_RoundClinic_Unpowered", "CITY_02_RoundClinic_Lit", 2.0f, 2.0f},
@@ -583,11 +583,13 @@ void Game::Reset()
 	m_LevelInteriorProps.clear();
 
 	m_Enemies.clear();
-	m_Enemies.push_back({{-21.0f, -18.0f}, 2, false, 0.0f, {-21.0f, -18.0f}, 0.7f});
-	m_Enemies.push_back({{15.0f, 11.0f}, 2, false, 0.0f, {15.0f, 11.0f}, 0.0f});
-	m_Enemies.push_back({{11.0f, 16.0f}, 2, false, 0.0f, {11.0f, 16.0f}, 1.4f});
-	m_Enemies.push_back({{17.0f, 17.0f}, 2, false, 0.0f, {17.0f, 17.0f}, 2.8f});
-	m_Enemies.push_back({{10.0f, 10.0f}, 2, false, 0.0f, {10.0f, 10.0f}, 4.2f});
+	const WorldPoint voidSpawns[] = {
+		{-21.0f, -18.0f}, {1.0f, -2.0f}, {13.0f, 8.0f},
+		{19.0f, 17.0f}, {-15.0f, 5.0f}
+	};
+	for (const WorldPoint& spawn : voidSpawns)
+		m_Enemies.push_back({spawn, 2, false, 0.0f, spawn,
+			static_cast<float>(m_Enemies.size()) * 1.05f});
 
 	m_NeutralNpcs.clear();
 	m_NeutralNpcs.push_back({{-11.0f, -10.0f}, true, 0.0f, -1, false, 0.0f});
@@ -2635,8 +2637,10 @@ void Game::RenderInterior()
 				{
 					// Mesh loading normalizes the lowest vertex to Z=0.
 					const ScreenPoint ground = WorldToScreen(transform.x, transform.y);
+					const float yaw = building.center.x == NoctisRelayCenter.x &&
+						building.center.y == NoctisRelayCenter.y ? Pi : 0.0f;
 					m_ModelLibrary.DrawMesh(
-						m_Renderer, mesh, ground.x, ground.y, NoctisBuildingScale);
+						m_Renderer, mesh, ground.x, ground.y, NoctisBuildingScale, yaw);
 					return;
 				}
 
@@ -2872,6 +2876,11 @@ void Game::RenderInterior()
 			"CITY_04_PowerPlant_Unpowered", 3.1f) + 12.0f);
 	m_Renderer->DrawString(relayLabel.x - 65.0f, relayLabel.y,
 		L"노크티스 전력 중계소", 0.88f, 0.82f, 0.36f, 0.95f);
+	const ScreenPoint relayEntrance = WorldToScreen(NoctisRelayEntrance.x, NoctisRelayEntrance.y);
+	m_Renderer->DrawDiamond(relayEntrance.x, relayEntrance.y, 28.0f, 14.0f,
+		0.96f, 0.76f, 0.22f, 0.85f);
+	m_Renderer->DrawString(relayEntrance.x - 48.0f, relayEntrance.y + 12.0f,
+		L"중계소 입구", 1.0f, 0.87f, 0.35f, 0.95f);
 
 
 	for (size_t i = 0; i < m_Projectiles.size(); ++i)
