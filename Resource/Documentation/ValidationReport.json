@@ -2,11 +2,11 @@
   "status": "PASS",
   "files": {
     "DarkSciFi_ModularAssetPack.blend": {
-      "size_bytes": 731614,
-      "objects": 1014,
-      "meshes": 1002,
+      "size_bytes": 730979,
+      "objects": 931,
+      "meshes": 919,
       "armatures": 3,
-      "materials": 24,
+      "materials": 42,
       "actions": 39,
       "action_names": [
         "HUM_Aim_Rifle_Enter",
@@ -182,11 +182,11 @@
       "status": "PASS"
     },
     "Libraries/SpaceTravel_Replacements.blend": {
-      "size_bytes": 163787,
-      "objects": 144,
-      "meshes": 144,
+      "size_bytes": 171151,
+      "objects": 68,
+      "meshes": 68,
       "armatures": 0,
-      "materials": 12,
+      "materials": 29,
       "actions": 0,
       "action_names": [],
       "skeletal_mesh_parts": 0,
@@ -195,9 +195,9 @@
       "status": "PASS"
     },
     "Libraries/DestinationArrival_Replacements.blend": {
-      "size_bytes": 113277,
-      "objects": 59,
-      "meshes": 59,
+      "size_bytes": 132739,
+      "objects": 52,
+      "meshes": 52,
       "armatures": 0,
       "materials": 9,
       "actions": 0,

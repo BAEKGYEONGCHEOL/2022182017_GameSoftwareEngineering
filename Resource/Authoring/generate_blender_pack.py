@@ -984,7 +984,9 @@ def add_ship_engines(collection,x,y,z,spacing,material=None):
 
 
 def build_space_travel_replacements(root):
-    c=coll('REPL_SpaceTravel',root); ships=coll('REPL_Ships',c); station=coll('REPL_Station',c); debris=coll('REPL_Debris',c)
+    sys.path.insert(0, os.path.dirname(__file__))
+    from campaign_planets import build_planets
+    c=coll('REPL_SpaceTravel',root); ships=coll('REPL_Ships',c); debris=coll('REPL_Debris',c)
     # Player shuttle: long pressure hull, glazed flight deck, aerodynamic lifting
     # surfaces, tail planes and paired drive pods replace the old flat diamond.
     x,y=55.0,-8.0
@@ -1005,48 +1007,7 @@ def build_space_travel_replacements(root):
     for i,wy in enumerate([-1.78,-1.52,-1.26]):
         cube(f'REPL_PlayerShip_CockpitWindow_{i}',(x+(i-1)*0.22,y+wy,1.075),(0.16,0.025,0.085),M['cyan'],ships,0.015)
     torus('REPL_PlayerShip_DockingCollar',(x,y+0.28,0.68),0.29,0.055,M['steel'],ships,rot=(math.radians(90),0,0),major_segments=16)
-    # Noctis stealth ship.
-    x=59.0
-    extruded_outline('REPL_Noctis_Hull',[(0,-1.90),(0.26,-1.15),(0.92,0.28),(0.48,1.35),(0,1.05),(-0.48,1.35),(-0.92,0.28),(-0.26,-1.15)],0.40,0.72,(x,y,0),M['black'],ships)
-    for sx in [-1,1]: extruded_outline(f'REPL_Noctis_Fin_{sx}',[(0,-0.9),(0.20,-0.2),(0.50,1.1),(0.08,0.7)],0.56,0.66,(x+sx*0.72,y,0),M['armor'],ships)
-    add_ship_engines(ships,x,y+1.02,0.56,0.34,M['black'])
-    # Erebus heavy ship.
-    x=63.0
-    extruded_outline('REPL_Erebus_Hull',[(-0.82,-1.25),(0.82,-1.25),(1.10,0.82),(0.72,1.35),(-0.72,1.35),(-1.10,0.82)],0.32,0.96,(x,y,0),M['armor2'],ships)
-    for sx in [-1,1]:
-        cube(f'REPL_Erebus_ArmorBlock_{sx}',(x+sx*0.88,y+0.10,0.78),(0.34,0.78,0.40),M['wall'],ships,0.08)
-        cyl(f'REPL_Erebus_Reactor_{sx}',(x+sx*0.62,y+1.42,0.64),0.28,0.46,M['red'],ships,rot=(math.radians(90),0,0),vertices=12)
-    # Cargo and patrol ships.
-    x=67.0
-    extruded_outline('REPL_CargoShip_Bridge',[(-0.55,-1.15),(0.55,-1.15),(0.78,-0.30),(0.58,0.35),(-0.58,0.35),(-0.78,-0.30)],0.45,0.88,(x,y,0),M['medical'],ships)
-    for i in range(3): cube(f'REPL_CargoShip_Container_{i}',(x,y+0.62+i*0.62,0.62),(0.82,0.28,0.38),M['armor2'],ships,0.05)
-    add_ship_engines(ships,x,y+2.10,0.62,0.52)
-    x=71.0
-    extruded_outline('REPL_PatrolShip_Hull',[(0,-1.45),(0.52,-0.62),(0.78,0.36),(0.38,1.08),(-0.38,1.08),(-0.78,0.36),(-0.52,-0.62)],0.40,0.78,(x,y,0),M['steel'],ships)
-    for sx in [-1,1]: beam_between(f'REPL_PatrolShip_Wing_{sx}',(x+sx*0.34,y,0.62),(x+sx*1.05,y+0.55,0.62),0.10,M['armor'],ships,vertices=8)
-    add_ship_engines(ships,x,y+0.98,0.58,0.36)
-    # Giant orbital station: concentric habitat rings around a reinforced spindle,
-    # radial dock arms, solar wings and antenna crown.
-    x,y=63.0,-14.0
-    cyl('REPL_Station_Core',(x,y,1.65),0.56,3.30,M['wall'],station,vertices=20)
-    for z,r in [(0.30,0.78),(0.82,1.22),(1.52,1.54),(2.22,1.20),(2.82,0.82)]:
-        torus(f'REPL_Station_HabRing_{z}',(x,y,z),r,0.18,M['armor'],station,major_segments=24,minor_segments=8)
-        cyl(f'REPL_Station_CoreCollar_{z}',(x,y,z),0.70,0.16,M['steel'],station,vertices=18)
-    for i,a in enumerate(range(0,360,45)):
-        rad=math.radians(a); ex=x+math.cos(rad)*1.52; ey=y+math.sin(rad)*1.52
-        beam_between(f'REPL_Station_RadialSpoke_{i}',(x+math.cos(rad)*0.55,y+math.sin(rad)*0.55,1.52),(ex,ey,1.52),0.075,M['steel'],station,vertices=10)
-        cube(f'REPL_Station_HabPod_{i}',(x+math.cos(rad)*1.58,y+math.sin(rad)*1.58,1.52),(0.32,0.19,0.22),M['medical'] if i%2 else M['armor2'],station,0.045,rot=(0,0,rad))
-    ring_pts=[(x,y-2.35,1.10),(x+2.35,y,1.10),(x,y+2.35,1.10),(x-2.35,y,1.10)]
-    for i,(px,py,pz) in enumerate(ring_pts):
-        beam_between(f'REPL_Station_DockSpine_{i}',(x,y,1.10),(px,py,pz),0.15,M['armor2'],station,vertices=12)
-        cube(f'REPL_Station_DockHead_{i}',(px,py,pz),(0.34,0.34,0.32),M['wall'],station,0.07)
-        sphere(f'REPL_Station_DockLight_{i}',(px,py,pz+0.38),(0.08,0.08,0.08),M['amber'],station,segments=8,rings=4)
-    for sx in [-1,1]:
-        beam_between(f'REPL_Station_SolarBoom_{sx}',(x+sx*0.58,y,2.34),(x+sx*2.48,y,2.34),0.075,M['steel'],station,vertices=10)
-        for ix in range(3):
-            cube(f'REPL_Station_SolarPanel_{sx}_{ix}',(x+sx*(1.05+ix*0.62),y,2.34),(0.27,0.06,0.58),M['cyan'],station,0.025)
-    for i,a in enumerate(range(0,360,45)):
-        rad=math.radians(a); beam_between(f'REPL_Station_Antenna_{i}',(x+math.cos(rad)*0.45,y+math.sin(rad)*0.45,2.55),(x+math.cos(rad)*0.88,y+math.sin(rad)*0.88,3.15),0.035,M['steel'],station,vertices=6)
+    build_planets(coll('Campaign_Planets',c))
     # Six debris variants.
     y=-19.0
     for idx,dx in enumerate([55,58,61,64,67,70]):
@@ -1429,7 +1390,7 @@ def write_docs():
       'ship_interior_props':{'snap_grid_m':0.25,'library':'Libraries/ShipInterior_Props.blend','families':['storage','utility','crew','maintenance'],'placement':'append or link the ENV_ShipInteriorProps collection, then move individual named parts as one prop assembly'},
       'navigation_data_props':{'library':'Libraries/NavigationDataProps.blend','families':['navigation_core','electronic_document'],'navigation_core':'three concentric nested pivots rotate about the stellar sphere on local Z/Y/X axes','documents':'handheld pickup props facing -Y'},
       'additional_ship_props':{'library':'Libraries/AdditionalShipProps.blend','families':['navigation_comms','maintenance','science_survival','security'],'snap_grid_m':0.25},
-      'mesh_replacements':{'tutorial_level1':'Libraries/TutorialLevel1_Replacements.blend','space_travel':'Libraries/SpaceTravel_Replacements.blend','destination_arrival':'Libraries/DestinationArrival_Replacements.blend','rule':'all replacement parts are physical meshes; auxiliary impeller uses a concentric local-X pivot; player craft is a shuttle silhouette and the station uses habitat rings, radial docks and solar wings'},
+      'mesh_replacements':{'tutorial_level1':'Libraries/TutorialLevel1_Replacements.blend','space_travel':'Libraries/SpaceTravel_Replacements.blend','destination_arrival':'Libraries/DestinationArrival_Replacements.blend','rule':'all replacement parts are physical meshes; auxiliary impeller uses a concentric local-X pivot; player craft is a shuttle silhouette and campaign planets use faceted terrain meshes'},
       'remaining_world_replacements':{'library':'Libraries/RemainingWorld_Replacements.blend','families':['tutorial_floor','infection_traces','tutorial_records','navigation_marker','rescue_signal','warning_effect','screen_teal_bar','cockpit_status','level1_floor','corridor_stripe','space_backdrop_debris','engine_flames'],'rule':'all previously drawn diamonds and rectangles are represented by volumetric meshes'},
       'modular_rules':{'human':'Enable exactly one base head; face, helmet, chest armor and equipment are optional overlays. All HUM_v1 parts share the same skeleton and origin.','void':'Base body stays enabled; horn, eye cluster, heavy carapace and tail blade are swappable VOID_v1 overlays.','ship':'2 m wall modules and 2 m floor tiles snap on a 0.25 m grid.'},
       'export_notes':['Apply no transforms to armatures before export.','Export deform bones only when supported.','Keep action names unchanged so the animation state map remains valid.','Procedural materials should be baked or replaced with engine PBR textures during integration.']}
@@ -1437,7 +1398,7 @@ def write_docs():
     readme='''# Dark Sci-Fi Modular Blender Asset Pack\n\n- Blender 5.2 authoring source, metric units, +Z up, -Y forward.\n- Low-poly modular humanoid uses a 7-head heroic proportion and HUM_v1 shared skeleton.\n- The pulse rifle is a multi-part runtime asset with receiver, barrel, muzzle, stock, grip, magazine, optic, rail, energy coils and status lighting.\n- Rifle animation clips include equip-to-aim, breathing aim idle and firing recoil poses for upper-body layering after weapon pickup.\n- Humanoid and void rigs include distinct fall and collapse death actions.\n- Void quadruped is an original low-center, four-legged assault creature with VOID_v1 modular overlays.\n- Ship controls, pilot seat, medical bed and power junction include rounded housings, articulated supports, hydraulics, conduits and emissive instruments.\n- Ship walls and floor tiles use a 2 m module and 0.25 m snap grid.\n- Materials use dark gunmetal, oxidized armor, cold cyan displays, warning amber, desaturated skin and violet-red alien tissue.\n- Animation clips include walk, run, left/right turn, attack, jump, rifle aiming, death, turn interpolation poses, and walk/run transitions.\n- Projectile meshes use a centered pivot and -Y forward axis; gameplay controls their translation.\n\n## Libraries\n\n- `DarkSciFi_ModularAssetPack.blend`: complete source and showcase scene.\n- `Libraries/Humanoid_Modular.blend`: human rig, body parts, clothing, equipment, rifle and actions.\n- `Libraries/Void_Quadruped.blend`: quadruped rig, modular parts, actions.\n- `Libraries/Ship_ModularKit.blend`: walls, controls, medical devices, floor tiles/materials.\n- `Libraries/Space_Asteroids.blend`: four low-poly asteroids and drift-spin actions.\n- `Libraries/Projectile_Meshes.blend`: ballistic, armor-piercing, plasma projectiles and spent casing.\n\nSee `AnimationAndAssembly.json` for clip mapping and blend recommendations.\n'''
     readme=readme.replace('\n\nSee `AnimationAndAssembly.json`','\n- `Libraries/ShipInterior_Props.blend`: cargo, lockers, bunks, galley, workbench, life support, vents, pipe rack, emergency gear and shelving.\n\nSee `AnimationAndAssembly.json`')
     readme=readme.replace('\n\nSee `AnimationAndAssembly.json`','\n- `Libraries/NavigationDataProps.blend`: navigation core, data slates, holographic clipboard, memory canister and identity chip.\n- `Libraries/AdditionalShipProps.blend`: communications, drone maintenance, fabrication, science, survival and security props.\n\nSee `AnimationAndAssembly.json`')
-    readme=readme.replace('\n\nSee `AnimationAndAssembly.json`','\n- `Libraries/TutorialLevel1_Replacements.blend`: medical terminal, weapon-arm rig, auxiliary engine, magazine, pickup effect and story documents.\n- `Libraries/SpaceTravel_Replacements.blend`: player ship, named ships, station and six debris families.\n- `Libraries/DestinationArrival_Replacements.blend`: docking gantry, infected structure, light pylons and docked player ship.\n\nSee `AnimationAndAssembly.json`')
+    readme=readme.replace('\n\nSee `AnimationAndAssembly.json`','\n- `Libraries/TutorialLevel1_Replacements.blend`: medical terminal, weapon-arm rig, auxiliary engine, magazine, pickup effect and story documents.\n- `Libraries/SpaceTravel_Replacements.blend`: player ship, six campaign planets and six debris families.\n- `Libraries/DestinationArrival_Replacements.blend`: docking gantry, infected structure, light pylons and docked player ship.\n\nSee `AnimationAndAssembly.json`')
     readme=readme.replace('\n\nSee `AnimationAndAssembly.json`','\n- `Libraries/RemainingWorld_Replacements.blend`: floor tiles, infection traces, markers, signals, status effects, backdrop debris and engine plumes.\n\nSee `AnimationAndAssembly.json`')
     with open(os.path.join(DOCS,'README.md'),'w',encoding='utf-8') as f:f.write(readme)
 

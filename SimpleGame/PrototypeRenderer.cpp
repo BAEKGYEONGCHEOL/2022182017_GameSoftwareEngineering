@@ -479,7 +479,6 @@ void PrototypeRenderer::DrawSoftShadow(float x, float y, float width, float heig
 		centerY + halfHeight};
 	const float effectCoordinates[] = {
 		-1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f};
-	m_BatchedVertices.reserve(m_BatchedVertices.size() + 54);
 	for (int index = 0; index < 6; ++index)
 	{
 		m_BatchedVertices.push_back(positions[index * 2]);
@@ -500,7 +499,6 @@ void PrototypeRenderer::DrawVertices(
 {
 	if (!m_Initialized)
 		return;
-	m_BatchedVertices.reserve(m_BatchedVertices.size() + static_cast<size_t>(count) * 9);
 	for (int index = 0; index < count; ++index)
 	{
 		m_BatchedVertices.push_back(vertices[index * 2]);

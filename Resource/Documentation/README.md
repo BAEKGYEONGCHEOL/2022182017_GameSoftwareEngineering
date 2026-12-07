@@ -32,7 +32,7 @@ In the game renderer, camera-facing building and tree triangles have negative si
 - `Libraries/NavigationDataProps.blend`: navigation core, data slates, holographic clipboard, memory canister and identity chip.
 - `Libraries/AdditionalShipProps.blend`: communications, drone maintenance, fabrication, science, survival and security props.
 - `Libraries/TutorialLevel1_Replacements.blend`: medical terminal, weapon-arm rig, auxiliary engine, magazine, pickup effect and story documents.
-- `Libraries/SpaceTravel_Replacements.blend`: player ship, named ships, station and six debris families.
+- `Libraries/SpaceTravel_Replacements.blend`: player ship, six campaign planets and six debris families.
 - `Libraries/DestinationArrival_Replacements.blend`: docking gantry, infected structure, light pylons and docked player ship.
 - `Libraries/RemainingWorld_Replacements.blend`: floor tiles, infection traces, markers, signals, status effects, backdrop debris and engine plumes.
 

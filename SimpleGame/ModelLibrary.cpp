@@ -60,7 +60,8 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 		return;
 
 	const bool planetaryMesh =
-		meshName.compare(0, 5, "CITY_") == 0 || meshName.compare(0, 5, "TREE_") == 0;
+		meshName.compare(0, 5, "CITY_") == 0 || meshName.compare(0, 5, "TREE_") == 0 ||
+		meshName.compare(0, 7, "PLANET_") == 0;
 	auto& projections = m_StaticMeshCache[meshName];
 	for (auto cached = projections.begin(); cached != projections.end(); ++cached)
 	{

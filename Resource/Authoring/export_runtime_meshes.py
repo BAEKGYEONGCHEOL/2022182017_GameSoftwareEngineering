@@ -56,11 +56,8 @@ GROUPS = {
     "replacement_document_unread": lambda name: name.startswith("REPL_StoryDocument_Unread_"),
     "replacement_document_read": lambda name: name.startswith("REPL_StoryDocument_Read_"),
     "replacement_player_ship": lambda name: name.startswith("REPL_PlayerShip_") or (name.startswith("REPL_Ships_") and name.endswith("_55.0")),
-    "replacement_noctis_ship": lambda name: name.startswith("REPL_Noctis_") or (name.startswith("REPL_Ships_") and name.endswith("_59.0")),
-    "replacement_erebus_ship": lambda name: name.startswith("REPL_Erebus_"),
-    "replacement_cargo_ship": lambda name: name.startswith("REPL_CargoShip_") or (name.startswith("REPL_Ships_") and name.endswith("_67.0")),
-    "replacement_patrol_ship": lambda name: name.startswith("REPL_PatrolShip_") or (name.startswith("REPL_Ships_") and name.endswith("_71.0")),
-    "replacement_station": lambda name: name.startswith("REPL_Station_"),
+    **{f"PLANET_{name}": (lambda obj, name=name: obj == f"PLANET_{name}")
+       for name in ("noctis", "erebus", "asterion", "vesper", "helios", "galactic_center")},
     "replacement_debris_hull": lambda name: name.startswith("REPL_Debris_Broken") or name == "REPL_Debris_WarningPlate_0",
     "replacement_debris_engine": lambda name: name.startswith("REPL_Debris_Engine") or name == "REPL_Debris_WarningPlate_1",
     "replacement_debris_antenna": lambda name: name.startswith("REPL_Debris_Antenna") or name == "REPL_Debris_WarningPlate_2",

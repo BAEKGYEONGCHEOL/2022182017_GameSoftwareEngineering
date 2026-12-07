@@ -972,12 +972,12 @@ void Game::Update(float deltaSeconds)
 					m_Mode = OnFoot;
 					m_Quest = BoardPersonalShipToStation;
 					m_Player = {-23.0f, -28.0f};
-					SetMessage(L"노크티스 착륙장으로 귀환했습니다. 개인 우주선으로 정거장 항로를 선택하십시오.", 5.0f);
+					SetMessage(L"노크티스 착륙장으로 귀환했습니다. 개인 우주선으로 은하계 중심 행성 폐허 항로를 선택하십시오.", 5.0f);
 				}
 				else if (m_CurrentShip == 2 && m_Quest == FlyToStation)
 				{
 					m_Mode = Complete;
-					SetMessage(L"거대 우주 정거장에 도착했습니다. 다음 항로가 열렸습니다.", 6.0f);
+SetMessage(L"은하계 중심 행성 폐허에 착륙했습니다. 다음 항로가 열렸습니다.", 6.0f);
 				}
 				else
 				{
@@ -1037,7 +1037,7 @@ const wchar_t* Game::FixedShipName(int shipIndex) const
 	if (shipIndex == 1)
 		return L"에레보스";
 	if (shipIndex == 2)
-		return L"거대 우주 정거장";
+		return L"은하계 중심 행성 폐허";
 	if (shipIndex == 3)
 		return Level02AsterionProfile().name;
 	if (shipIndex == 4)
@@ -2199,7 +2199,7 @@ ScreenPoint Game::WorldToScreen(float x, float y, float height) const
 std::wstring Game::ObjectiveText() const
 {
 	if (m_Mode == Complete)
-		return L"거대 우주 정거장 도착: 다음 장으로 이어지는 항로를 확보했습니다";
+		return L"은하계 중심 행성 폐허 착륙: 다음 장으로 이어지는 항로를 확보했습니다";
 	if (m_Mode == FirstLevel)
 	{
 		if (m_Quest == BoardPersonalShipToNoctis)
@@ -2214,7 +2214,7 @@ std::wstring Game::ObjectiveText() const
 	if ((m_Mode == ShipControl || m_Mode == Transition) && m_Quest == ReturnToNoctis)
 		return L"목표: 노크티스 행성에 착륙하십시오";
 	if ((m_Mode == ShipControl || m_Mode == Transition) && m_Quest == FlyToStation)
-		return L"목표: 거대 우주 정거장에 도킹하십시오";
+		return L"목표: 은하계 중심 행성 폐허에 착륙하십시오";
 	if (m_Quest == FindCore && !AllEnemiesDefeated())
 		return L"목표: 숲길과 도시의 공허종을 처치하십시오";
 	if (m_Quest == FindCore)
@@ -2226,7 +2226,7 @@ std::wstring Game::ObjectiveText() const
 	if (m_Quest == FlyToSignal)
 		return L"목표: 에레보스 행성에 착륙하십시오";
 	if (m_Quest == BoardPersonalShipToStation)
-		return L"목표: 개인 우주선으로 복귀하여 정거장 항로를 선택하십시오 [E]";
+		return L"목표: 개인 우주선으로 복귀하여 은하계 중심 행성 폐허 항로를 선택하십시오 [E]";
 	return L"현재 위치: 노크티스 행성";
 }
 
@@ -2374,7 +2374,7 @@ std::string Game::BuildMonitoringJson() const
 			 << ",\"power\":" << profile.power << "}"
 			 << ",\"mapAvailable\":false,\"bounds\":{\"minX\":-64,\"maxX\":64,\"minY\":-64,\"maxY\":64}},";
 	}
-	json << "{\"id\":\"station\",\"name\":" << JsonString(L"거대 우주 정거장")
+	json << "{\"id\":\"station\",\"name\":" << JsonString(L"은하계 중심 행성 폐허")
 		 << ",\"status\":" << JsonString(stationStatus)
 		 << ",\"npcAlive\":0,\"npcTotal\":0,\"mobAlive\":0,\"mobTotal\":0"
 		 << ",\"atmosphere\":{\"profile\":\"unknown\",\"fear\":0,\"contamination\":0,\"power\":0}"
@@ -2597,7 +2597,7 @@ std::wstring Game::InteractionText() const
 		if (m_TravelDestinationShip == 0)
 			return L"[E] 노크티스에 착륙";
 		if (m_TravelDestinationShip == 2)
-			return L"[E] 거대 우주 정거장에 도킹";
+			return L"[E] 은하계 중심 행성 폐허에 착륙";
 		return L"[E] 에레보스에 착륙";
 	}
 	if (m_Mode == FirstLevel && !m_LevelWeaponCollected && IsNear(FirstLevelWeaponPosition, 1.2f))
@@ -2653,7 +2653,7 @@ std::wstring Game::InteractionText() const
 	if ((m_Quest == BoardPersonalShipToErebus || m_Quest == BoardPersonalShipToStation) &&
 		IsNear(TutorialPersonalShipCockpitPosition, 1.6f))
 		return m_Quest == BoardPersonalShipToErebus ? L"[E] 개인 우주선으로 에레보스 출항"
-												 : L"[E] 개인 우주선으로 정거장 출항";
+												 : L"[E] 개인 우주선으로 은하계 중심 행성 폐허로 출항";
 	for (size_t index = 0; index < m_TutorialSurvivors.size(); ++index)
 	{
 		if (m_TutorialSurvivors[index].health > 0 &&
@@ -3494,26 +3494,11 @@ void Game::RenderSpace()
 			m_Renderer->DrawDiamond(
 				fixedX, fixedY, 125.0f, 58.0f, 0.08f, 0.34f, 0.46f, beaconPulse);
 		}
-		const char* fixedShipMeshes[] = {"replacement_noctis_ship",
-			"replacement_erebus_ship",
-			"replacement_station",
-			"replacement_cargo_ship",
-			"replacement_cargo_ship",
-			"replacement_patrol_ship"};
-		const float fixedShipScales[] = {34.0f, 38.0f, 43.0f, 32.0f, 32.0f, 33.0f};
-		const bool isStation = fixedShipIndex == 2;
-		m_ModelLibrary.DrawMesh(m_Renderer,
-			fixedShipMeshes[fixedShipIndex],
-			fixedX,
-			fixedY + 14.0f,
-			fixedShipScales[fixedShipIndex],
-			isStation ? 0.0f : ShipMeshYaw,
-			isStation ? -Pi * 0.5f - std::atan2(0.5f, 1.0f) : ShipUpHeading,
-			1.0f,
-			0.0f,
-			0.0f,
-			0.0f,
-			true);
+		const char* planetMeshes[] = {"PLANET_noctis", "PLANET_erebus",
+			"PLANET_galactic_center", "PLANET_asterion", "PLANET_vesper", "PLANET_helios"};
+		const float planetScales[] = {42.0f, 50.0f, 56.0f, 50.0f, 44.0f, 46.0f};
+		m_ModelLibrary.DrawMesh(m_Renderer, planetMeshes[fixedShipIndex], fixedX, fixedY,
+			planetScales[fixedShipIndex], 0.0f, 0.0f, 0.70710678f);
 		m_Renderer->DrawString(
 			fixedX - 54.0f, fixedY + 104.0f, FixedShipName(fixedShipIndex), 0.48f, 0.90f, 0.94f, 1.0f);
 	}
@@ -4517,9 +4502,12 @@ void Game::RenderGameplayMinimap()
 {
 	const float centerX = m_Renderer->Width() * 0.5f - 145.0f;
 	const float centerY = m_Renderer->Height() * 0.5f - 124.0f;
-	const int radius = 14;
-	const float scaleX = 4.0f;
-	const float scaleY = 2.5f;
+	// Inverse isometric projection gives the viewport extent along each world axis.
+	const int radius = std::max(36, static_cast<int>(std::ceil(
+		m_Renderer->Width() / TileWidth + m_Renderer->Height() / TileHeight)) + 6);
+	const float tileSpan = static_cast<float>(radius * 2 + 1);
+	const float scaleX = 123.0f / tileSpan;
+	const float scaleY = 89.0f / tileSpan;
 	const bool erebus = m_Mode == FirstLevel;
 	m_Renderer->DrawDiamond(
 		centerX, centerY, 258.0f, 190.0f, 0.025f, 0.061f, 0.075f, 0.96f);
@@ -4542,41 +4530,60 @@ void Game::RenderGameplayMinimap()
 		for (const InteriorPropPlacement& prop : m_LevelInteriorProps)
 		{
 			if (prop.meshName.compare(0, 5, "CITY_") != 0 ||
-				std::fabs(prop.position.x - m_Player.x) > radius + 3.0f ||
-				std::fabs(prop.position.y - m_Player.y) > radius + 3.0f)
+				std::fabs(prop.position.x - centerTileX) > radius + 7.0f ||
+				std::fabs(prop.position.y - centerTileY) > radius + 7.0f)
 				continue;
 			footprints.push_back(BuildMeshCollision(prop.position.x, prop.position.y,
 				prop.meshName, prop.scale, prop.rotation, prop.halfWidth, prop.halfHeight));
 		}
 	}
-	for (int y = centerTileY - radius; y <= centerTileY + radius; ++y)
+	const int minX = erebus ? centerTileX - radius : std::max(-34, centerTileX - radius);
+	const int maxX = erebus ? centerTileX + radius : std::min(22, centerTileX + radius);
+	const int minY = erebus ? centerTileY - radius : std::max(-34, centerTileY - radius);
+	const int maxY = erebus ? centerTileY + radius : std::min(22, centerTileY + radius);
+	auto project = [&](float x, float y) -> ScreenPoint
 	{
-		for (int x = centerTileX - radius; x <= centerTileX + radius; ++x)
+		const float dx = x - centerTileX;
+		const float dy = y - centerTileY;
+		return {centerX + (dx - dy) * scaleX, centerY - (dx + dy) * scaleY};
+	};
+	for (int y = minY; y <= maxY; ++y)
+	{
+		int runStart = minX;
+		int previous = 0;
+		for (int x = minX; x <= maxX + 1; ++x)
 		{
-			const float dx = static_cast<float>(x) - m_Player.x;
-			const float dy = static_cast<float>(y) - m_Player.y;
-			if (dx * dx + dy * dy > radius * radius)
-				continue;
-			const bool walkable = erebus ? IsFirstLevelWalkable(x, y) : IsTutorialFloor(x, y);
-			if (!walkable)
-				continue;
-
-			bool buildingTile = false;
-			for (const Obstacle& footprint : footprints)
+			int terrain = 0;
+			if (x <= maxX && (erebus ? IsFirstLevelWalkable(x, y) : IsTutorialFloor(x, y)))
 			{
-				if (std::fabs(x - footprint.x) <= footprint.halfWidth &&
-					std::fabs(y - footprint.y) <= footprint.halfHeight)
+				terrain = (erebus || IsNoctisUrban(x, y)) ? 2 : 1;
+				for (const Obstacle& footprint : footprints)
 				{
-					buildingTile = true;
-					break;
+					if (std::fabs(x - footprint.x) <= footprint.halfWidth &&
+						std::fabs(y - footprint.y) <= footprint.halfHeight)
+					{
+						terrain = 3;
+						break;
+					}
 				}
 			}
-			const bool urban = erebus || IsNoctisUrban(x, y);
-			m_Renderer->DrawDiamond(centerX + (dx - dy) * scaleX,
-				centerY - (dx + dy) * scaleY, scaleX * 2.0f, scaleY * 2.0f,
-				buildingTile ? 0.55f : 0.14f, buildingTile ? 0.57f : 0.31f,
-				buildingTile ? 0.62f : urban ? 0.37f : 0.18f, 1.0f);
+			if (terrain == previous)
+				continue;
+			if (previous != 0)
+			{
+				const bool building = previous == 3;
+				m_Renderer->DrawQuad(project(runStart - 0.5f, y - 0.5f),
+					project(x - 0.5f, y - 0.5f), project(x - 0.5f, y + 0.5f),
+					project(runStart - 0.5f, y + 0.5f),
+					building ? 0.55f : 0.14f, building ? 0.57f : 0.31f,
+					building ? 0.62f : previous == 2 ? 0.37f : 0.18f, 1.0f);
+			}
+			runStart = x;
+			previous = terrain;
 		}
 	}
-	m_Renderer->DrawDiamond(centerX, centerY, 10.0f, 7.0f, 0.22f, 0.92f, 1.0f, 1.0f);
+	const float playerX = m_Player.x - centerTileX;
+	const float playerY = m_Player.y - centerTileY;
+	m_Renderer->DrawDiamond(centerX + (playerX - playerY) * scaleX,
+		centerY - (playerX + playerY) * scaleY, 10.0f, 7.0f, 0.22f, 0.92f, 1.0f, 1.0f);
 }
