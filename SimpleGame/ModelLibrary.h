@@ -56,7 +56,8 @@ class ModelLibrary
 		float localPivotX = 0.0f,
 		float localPivotY = 0.0f,
 		bool rotateAroundVisualCenter = false,
-		const float* silhouetteColor = nullptr) const;
+		const float* silhouetteColor = nullptr,
+		bool uprightNose = false) const;
 	void PrecacheMesh(const std::string& meshName,
 		float scale = 1.0f,
 		float rotation = 0.0f,
@@ -86,6 +87,7 @@ class ModelLibrary
 		float localPivotX;
 		float localPivotY;
 		bool rotateAroundVisualCenter;
+		bool uprightNose;
 		std::vector<ColoredTriangle> triangles;
 	};
 	struct MeshBounds

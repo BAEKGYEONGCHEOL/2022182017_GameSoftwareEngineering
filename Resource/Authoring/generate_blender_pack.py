@@ -1107,6 +1107,8 @@ def build_destination_arrival_replacements(root):
     extruded_outline('REPL_DockedPlayerShip_Cockpit',[(0,-1.18),(0.30,-0.72),(0.38,-0.20),(-0.38,-0.20),(-0.30,-0.72)],0.92,1.20,(x,y,0),M['cyan'],ship)
     add_ship_engines(ship,x,y+0.86,0.78,0.47)
     for sx in [-1,1]: beam_between(f'REPL_DockedPlayerShip_Leg_{sx}',(x+sx*0.42,y+0.28,0.60),(x+sx*0.62,y+0.40,0.22),0.07,M['steel'],ship,vertices=8)
+    hull = ship.objects['REPL_DockedPlayerShip_Hull']
+    join_objects(hull.name, [hull] + [obj for obj in ship.objects if obj != hull], ship)
     for obj in c.all_objects:
         if obj.type=='MESH': obj['replacement_asset']=True; obj['snap_grid_m']=0.25
     return c

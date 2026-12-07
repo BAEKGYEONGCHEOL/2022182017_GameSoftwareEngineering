@@ -54,7 +54,8 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	float localPivotX,
 	float localPivotY,
 	bool rotateAroundVisualCenter,
-	const float* silhouetteColor) const
+	const float* silhouetteColor,
+	bool uprightNose) const
 {
 	auto mesh = m_Meshes.find(meshName);
 	if (mesh == m_Meshes.end())
@@ -86,7 +87,8 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 				cached.rotation == rotation && cached.screenRotation == screenRotation &&
 				cached.heightScale == heightScale && cached.localRotation == localRotation &&
 				cached.localPivotX == localPivotX && cached.localPivotY == localPivotY &&
-				cached.rotateAroundVisualCenter == rotateAroundVisualCenter)
+				cached.rotateAroundVisualCenter == rotateAroundVisualCenter &&
+				cached.uprightNose == uprightNose)
 			{
 				if (renderer != NULL)
 					renderer->DrawTriangles(cached.triangles, x, y, silhouetteColor);
@@ -103,7 +105,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	const float screenSine = std::sin(screenRotation);
 	const float localCosine = std::cos(localRotation);
 	const float localSine = std::sin(localRotation);
-	const bool cullBackFaces = planetaryMesh || meshName == "ship_wall_clean";
+	const bool cullBackFaces = planetaryMesh || uprightNose || meshName == "ship_wall_clean";
 	std::vector<ColoredTriangle>* renderTriangles = &m_DynamicMeshScratch;
 	if (cacheStaticProjection)
 	{
@@ -117,6 +119,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 		cached.localPivotX = localPivotX;
 		cached.localPivotY = localPivotY;
 		cached.rotateAroundVisualCenter = rotateAroundVisualCenter;
+		cached.uprightNose = uprightNose;
 		m_StaticMeshCache.push_back(cached);
 		renderTriangles = &m_StaticMeshCache.back().triangles;
 	}
@@ -124,6 +127,9 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	renderTriangles->reserve(mesh->second.size());
 	const float baseX = cacheStaticProjection ? 0.0f : x;
 	const float baseY = cacheStaticProjection ? 0.0f : y;
+	const auto uprightBounds = m_MeshBounds.find(meshName);
+	const float uprightBase = uprightNose && uprightBounds != m_MeshBounds.end()
+		? uprightBounds->second.halfHeight : 0.0f;
 	float screenPivotX = 0.0f;
 	float screenPivotY = 0.0f;
 	if (rotateAroundVisualCenter)
@@ -146,7 +152,8 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 			screenPivotX = (rotatedCenterX - rotatedCenterY) * scale;
 			screenPivotY =
 				-(rotatedCenterX + rotatedCenterY) * scale * 0.5f +
-				bounds->second.visualCenterHeight * scale * heightScale;
+				(uprightNose ? uprightBase : bounds->second.visualCenterHeight) *
+					scale * heightScale;
 		}
 	}
 	for (const MeshTriangle& triangle : mesh->second)
@@ -156,8 +163,11 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 		for (int vertex = 0; vertex < 3; ++vertex)
 		{
 			const float sourceX = triangle.positions[vertex * 3];
-			const float sourceY = triangle.positions[vertex * 3 + 1];
-			const float localZ = triangle.positions[vertex * 3 + 2];
+			const float meshY = triangle.positions[vertex * 3 + 1];
+			const float meshZ = triangle.positions[vertex * 3 + 2];
+			// Tip the authored -Y nose into +Z and anchor the tail at ground level.
+			const float sourceY = uprightNose ? meshZ : meshY;
+			const float localZ = uprightNose ? uprightBase - meshY : meshZ;
 			const float pivotOffsetX = sourceX - localPivotX;
 			const float pivotOffsetY = sourceY - localPivotY;
 			const float localX = localPivotX +
@@ -183,7 +193,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 				baseY + pivotRelativeX * screenSine + pivotRelativeY * screenCosine};
 			// The planetary view looks down from +X, +Y, +Z. Screen height
 			// is not camera depth and can draw far walls over near walls.
-			rendered.depth += planetaryMesh
+			rendered.depth += (planetaryMesh || uprightNose)
 				? (rotatedX + rotatedY) * heightScale + localZ
 				: rendered.points[vertex].y;
 		}

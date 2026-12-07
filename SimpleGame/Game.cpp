@@ -21,6 +21,8 @@ namespace
 const float Pi = 3.1415926535f;
 const float ModelForwardAxisCorrection = Pi * 0.5f;
 const float ShipMeshYaw = Pi * 0.25f;
+// Present the cockpit at a symmetric angle to the isometric camera.
+const float PlayerShipUpMeshYaw = -Pi * 0.25f;
 const float ShipUpHeading = Pi * 0.5f;
 const float TileWidth = 64.0f;
 const float TileHeight = 32.0f;
@@ -3444,13 +3446,13 @@ void Game::RenderSpace()
 				transform.x,
 				transform.y,
 				30.0f * transform.scaleX,
-				ShipMeshYaw,
-				transform.rotation,
+				PlayerShipUpMeshYaw,
+				transform.rotation - ShipUpHeading,
 				1.0f,
 				0.0f,
 				0.0f,
 				0.0f,
-				true);
+				true, nullptr, true);
 		});
 	playerShip->LocalTransform().rotation = m_ShipAngle;
 	const WorldPoint destinationPosition = FixedShipPosition(m_TravelDestinationShip);
@@ -3720,8 +3722,8 @@ void Game::CreatePersonalShipInteriorActors(const WorldPoint& dockPosition)
 			const ScreenPoint boardingPoint = WorldToScreen(transform.x, transform.y + 3.0f);
 			m_Renderer->DrawSoftShadow(pad.x, pad.y, 100.0f, 38.0f, 0.85f);
 			m_ModelLibrary.DrawMesh(m_Renderer, "replacement_docked_player_ship",
-				pad.x, pad.y + 12.0f, 26.0f, ShipMeshYaw, ShipUpHeading,
-				1.0f, 0.0f, 0.0f, 0.0f, true);
+				pad.x, pad.y, 26.0f, PlayerShipUpMeshYaw,
+				0.0f, 1.0f, 0.0f, 0.0f, 0.0f, false, nullptr, true);
 			m_Renderer->DrawString(boardingPoint.x - 66.0f, boardingPoint.y + 18.0f,
 				L"개인 우주선 탑승 지점", 0.30f, 0.86f, 0.96f, 0.95f);
 		});
@@ -4047,13 +4049,13 @@ void Game::RenderDestination()
 				transform.x,
 				transform.y,
 				30.0f * transform.scaleX,
-				ShipMeshYaw,
-				transform.rotation,
+				PlayerShipUpMeshYaw,
+				transform.rotation - ShipUpHeading,
 				1.0f,
 				0.0f,
 				0.0f,
 				0.0f,
-				true);
+				true, nullptr, true);
 		});
 	ship->LocalTransform().rotation = ShipUpHeading;
 	m_SceneGraph.Render();
