@@ -285,6 +285,8 @@ def main():
         materials.append(mat)
     for i, family in enumerate(FAMILIES):
         for j, state in enumerate(STATES):
+            if family == 'PowerRelay' and state == 'Burning':
+                continue
             name = f'CITY_{i+1:02d}_{family}_{state}'
             asset = bpy.data.collections.new(name)
             g = power_relay(state) if family == 'PowerRelay' else building(i,state)
@@ -305,7 +307,7 @@ def main():
             instance.location = Vector(((i-2.5)*7.4,(1.5-j)*12,0)) * BUILDING_SCALE
             scene.collection.objects.link(instance)
     assert sum(o.type == 'MESH' and o.asset_data is not None
-               for o in bpy.data.objects) == len(FAMILIES) * len(STATES)
+               for o in bpy.data.objects) == len(FAMILIES) * len(STATES) - 1
     scene.world = bpy.data.worlds.new('Studio')
     scene.world.color = (.12,.12,.12)
     bpy.ops.object.camera_add(location=Vector((12,-42,52)) * BUILDING_SCALE)
