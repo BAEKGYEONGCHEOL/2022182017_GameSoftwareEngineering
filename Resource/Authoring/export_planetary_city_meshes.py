@@ -12,6 +12,10 @@ def main():
         collection for collection in bpy.data.collections
         if collection.name.startswith("CITY_")
     ]
+    for building in buildings:
+        objects = list(building.objects)
+        if len(objects) != 1 or objects[0].type != "MESH" or objects[0].name != building.name:
+            raise RuntimeError(f"Expected one named mesh object in {building.name}")
     tree_library = root / "Resource" / "Libraries" / "PlanetaryCity_Trees.blend"
     with bpy.data.libraries.load(str(tree_library)) as (source, target):
         target.collections = [name for name in source.collections if name.startswith("TREE_")]

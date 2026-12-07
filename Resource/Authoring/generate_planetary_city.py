@@ -26,7 +26,7 @@ class Geometry:
     def __init__(self):
         self.vertices, self.faces, self.slots = [], [], []
 
-    def loft(self, x, y, levels, material, sides=4, rotation=(0, 0, 0)):
+    def loft(self, x, y, levels, material, sides=4, rotation=(0, 0, 0), window_slot=None):
         start = len(self.vertices)
         first_z = levels[0][0]
         matrix = Euler(rotation).to_matrix()
@@ -38,14 +38,49 @@ class Geometry:
                                          dy + correction * ry * math.sin(angle), z - first_z))
                 self.vertices.append(point + Vector((x, y, first_z)))
         faces = [tuple(start + i for i in reversed(range(sides)))]
+        wall_panels = []
         for j in range(len(levels) - 1):
             a = start + j * sides
             for i in range(sides):
                 k = (i + 1) % sides
-                faces.append((a+i, a+k, a+sides+k, a+sides+i))
+                panel = (a+i, a+k, a+sides+k, a+sides+i)
+                if window_slot is not None and j == 1:
+                    wall_panels.append(panel)
+                else:
+                    faces.append(panel)
         faces.append(tuple(start + (len(levels)-1)*sides+i for i in range(sides)))
         self.faces.extend(faces)
         self.slots.extend([material] * len(faces))
+        for side, panel in enumerate(wall_panels):
+            self.glaze_panel(panel, material, window_slot(side), 1 if sides == 12 else 3)
+
+    def glaze_panel(self, panel, wall_slot, glass_slot, window_count):
+        # Tile the wall with shared vertices. Glass replaces wall faces on
+        # the same plane, so there are no overlapping or protruding surfaces.
+        a, b, c, d = (self.vertices[i] for i in panel)
+        columns = [0]
+        for window in range(window_count):
+            columns.extend(((window + .22) / window_count, (window + .78) / window_count))
+        columns.append(1)
+        grid = []
+        for row, v in enumerate((0, .25, .71, 1)):
+            left, right = a.lerp(d, v), b.lerp(c, v)
+            indices = []
+            for column, u in enumerate(columns):
+                if column == 0 or column == len(columns) - 1:
+                    # Keep the four original corner vertices shared with the trim.
+                    if row == 0 or row == 3:
+                        indices.append(panel[(0 if column == 0 else 1) if row == 0
+                                             else (3 if column == 0 else 2)])
+                        continue
+                indices.append(len(self.vertices))
+                self.vertices.append(left.lerp(right, u))
+            grid.append(indices)
+        for row in range(3):
+            for column in range(len(columns) - 1):
+                self.faces.append((grid[row][column], grid[row][column+1],
+                                   grid[row+1][column+1], grid[row+1][column]))
+                self.slots.append(glass_slot if row == 1 and column % 2 else wall_slot)
 
     def box(self, x, y, z, w, d, h, material, rotation=(0, 0, 0)):
         self.loft(x, y, [(z, w/2, d/2, 0, 0), (z+h, w/2, d/2, 0, 0)],
@@ -83,20 +118,12 @@ def story(g, family, floor, ruined):
             w *= .55
             d *= .86
         g.loft(x,y,[(z,w*1.04,d*1.04,0,0),(z+.12,w,d,0,0),
-                    (z+.73,w,d,0,0),(z+.82,w*1.05,d*1.05,0,0)],0,sides)
+                    (z+.73,w,d,0,0),(z+.82,w*1.05,d*1.05,0,0)],0,sides,
+               window_slot=lambda side: 3 if ruined else 4+(side+floor+tower)%2)
         if broken:
             for i in range(3):
                 g.box(x+(i-1)*w*.53, -d*.75, z+.73, .07,.08,.34+i*.10,1,
                       (.2, -.25+i*.22, 0))
-        for i in range(4 if w > 1.3 else 2):
-            n = 4 if w > 1.3 else 2
-            offset = (i-(n-1)/2)*w*1.38/n
-            depth = d * math.sqrt(1-(offset/w)**2) if sides == 12 else d
-            if sides == 12:
-                depth *= .97
-            slot = 3 if ruined else 4+(i+floor+tower)%2
-            g.box(x+offset,-depth-.015,z+.27,w/n*.94,.075,.28,slot)
-            g.box(x+w+.015,y+offset*.70,z+.27,.075,w/n*.68,.28,slot)
         if not broken:
             for side in (-1, 1):
                 g.box(x+side*w*.88,-d-.045,z,.11,.18,.75,2)
@@ -168,23 +195,23 @@ def main():
         for j, state in enumerate(STATES):
             name = f'CITY_{i+1:02d}_{family}_{state}'
             asset = bpy.data.collections.new(name)
-            asset.asset_mark()
-            asset.asset_data.description = f'{family}, {state}. Ground pivot, front -Y.'
             g = building(i,state)
             if state == 'Unpowered':
                 powered = building(i, 'Lit')
                 assert g.vertices == powered.vertices and g.faces == powered.faces
                 g.slots = [3 if slot in (4, 5) else slot for slot in g.slots]
-            model = g.create(name+'_Structure',asset,materials)
+            model = g.create(name,asset,materials)
+            model.asset_mark()
+            model.asset_data.description = f'{family}, {state}. Single mesh, ground pivot, front -Y.'
             if state in ('Collapsed', 'Unpowered'):
                 used = {p.material_index for p in model.data.polygons}
                 assert not any(PALETTE[slot][2] for slot in used)
-            instance = bpy.data.objects.new(name,None)
+            instance = bpy.data.objects.new(name+'_Preview',None)
             instance.instance_type = 'COLLECTION'
             instance.instance_collection = asset
             instance.location = ((i-2)*7.4,(1.5-j)*12,0)
             scene.collection.objects.link(instance)
-    assert sum(c.asset_data is not None for c in bpy.data.collections) == 20
+    assert sum(o.type == 'MESH' and o.asset_data is not None for o in bpy.data.objects) == 20
     scene.world = bpy.data.worlds.new('Studio')
     scene.world.color = (.12,.12,.12)
     bpy.ops.object.camera_add(location=(12,-42,52))
