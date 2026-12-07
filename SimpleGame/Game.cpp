@@ -179,9 +179,9 @@ const WorldPoint TutorialPersonalShipDockPosition = {-28.0f, -28.0f};
 const WorldPoint FirstLevelPersonalShipDockPosition = {-57.0f, -57.0f};
 const WorldPoint TutorialPersonalShipCockpitPosition = {-28.0f, -25.0f};
 const WorldPoint FirstLevelPersonalShipCockpitPosition = {-57.0f, -54.0f};
-const WorldPoint NoctisSpacePosition = {0.0f, 0.0f};
-const WorldPoint ErebusSpacePosition = {0.0f, 650.0f};
-const WorldPoint StationSpacePosition = {420.0f, 340.0f};
+const WorldPoint NoctisSpacePosition = {-650.0f, 300.0f};
+const WorldPoint ErebusSpacePosition = {-950.0f, 1600.0f};
+const WorldPoint StationSpacePosition = {550.0f, 3250.0f};
 // Campaign region IDs are shared by travel, landing, and quest progression.
 const struct CampaignPlanetVisual
 {
@@ -195,9 +195,10 @@ const struct CampaignPlanetVisual
 // Match the length of the horizontal projection axis (1, -1, 0).
 const float CampaignPlanetHeightScale = 1.22474487f;
 const WorldPoint FirstLevelWeaponPosition = {-1.5f, 0.0f};
-const WorldPoint SpaceBoundaryCenter = {0.0f, 325.0f};
-const float SpaceBoundaryHalfWidth = 620.0f;
-const float SpaceBoundaryHalfHeight = 720.0f;
+const WorldPoint SpaceBoundaryCenter = {0.0f, 1625.0f};
+const float SpaceBoundaryHalfWidth = 3100.0f;
+const float SpaceBoundaryHalfHeight = 3600.0f;
+const size_t SpaceAsteroidCount = 75;
 
 float QuantizeMeshFacing(float angle)
 {
@@ -767,12 +768,9 @@ void Game::Reset()
 		enemy.homePosition = enemy.position = placeOnStreet(enemy.position);
 	AssignSurvivorSquads(m_TutorialSurvivors);
 
-	m_Asteroids.clear();
-	m_Asteroids.push_back({{-135.0f, 125.0f}, {31.0f, -8.0f}, 25.0f, 0.2f, 0.45f});
-	m_Asteroids.push_back({{150.0f, 235.0f}, {-38.0f, -3.0f}, 31.0f, 1.1f, -0.32f});
-	m_Asteroids.push_back({{-175.0f, 355.0f}, {43.0f, -11.0f}, 22.0f, 2.2f, 0.60f});
-	m_Asteroids.push_back({{145.0f, 455.0f}, {-34.0f, -7.0f}, 28.0f, 0.7f, -0.48f});
-	m_Asteroids.push_back({{-120.0f, 565.0f}, {29.0f, -13.0f}, 20.0f, 1.8f, 0.72f});
+	m_Asteroids.resize(SpaceAsteroidCount);
+	for (size_t i = 0; i < m_Asteroids.size(); ++i)
+		RespawnAsteroid(m_Asteroids[i], i);
 	RebuildMonitoringMapCache();
 }
 
@@ -2130,13 +2128,24 @@ void Game::RespawnAsteroid(Asteroid& asteroid, size_t asteroidIndex)
 	std::uniform_real_distribution<float> radiusDistribution(19.0f, 32.0f);
 	float normalizedX = 0.0f;
 	float normalizedY = 0.0f;
+	bool nearPlanet;
 	do
 	{
 		normalizedX = unit(random);
 		normalizedY = unit(random);
 		asteroid.position = {SpaceBoundaryCenter.x + normalizedX * SpaceBoundaryHalfWidth,
 			SpaceBoundaryCenter.y + normalizedY * SpaceBoundaryHalfHeight};
-	} while (std::fabs(normalizedX) + std::fabs(normalizedY) > 0.82f ||
+		nearPlanet = false;
+		for (int i = 0; i < 6; ++i)
+		{
+			const WorldPoint planet = FixedShipPosition(i);
+			if (Length(asteroid.position.x - planet.x, asteroid.position.y - planet.y) < 200.0f)
+			{
+				nearPlanet = true;
+				break;
+			}
+		}
+	} while (nearPlanet || std::fabs(normalizedX) + std::fabs(normalizedY) > 0.82f ||
 		Length(asteroid.position.x - m_ShipPosition.x, asteroid.position.y - m_ShipPosition.y) < 115.0f);
 	const float angle = angleDistribution(random);
 	const float speed = speedDistribution(random);
@@ -4197,6 +4206,8 @@ void Game::RenderInterface()
 	}
 	if (m_Mode == OnFoot || m_Mode == FirstLevel)
 		RenderGameplayMinimap();
+	else if (m_Mode == ShipControl || m_Mode == Transition)
+		RenderSpaceMinimap();
 
 	if (m_Mode == OnFoot || m_Mode == FirstLevel)
 	{
@@ -4520,6 +4531,29 @@ void Game::RenderInterface()
 		m_Renderer->DrawString(
 			-72.0f, height * 0.27f - 34.0f, L"R 키로 다시 시작", 0.48f, 0.65f, 0.70f, 1.0f);
 	}
+}
+
+void Game::RenderSpaceMinimap()
+{
+	const float centerX = m_Renderer->Width() * 0.5f - 145.0f;
+	const float centerY = m_Renderer->Height() * 0.5f - 124.0f;
+	m_Renderer->DrawDiamond(centerX, centerY, 258.0f, 190.0f,
+		0.025f, 0.061f, 0.075f, 0.96f);
+	m_Renderer->DrawString(centerX - 116.0f, centerY + 92.0f,
+		L"우주 항로", 0.52f, 0.88f, 0.94f, 1.0f);
+	auto project = [&](const WorldPoint& point) -> ScreenPoint {
+		return {centerX + (point.x - SpaceBoundaryCenter.x) / SpaceBoundaryHalfWidth * 120.0f,
+			centerY + (point.y - SpaceBoundaryCenter.y) / SpaceBoundaryHalfHeight * 87.0f};
+	};
+	for (int i = 0; i < 6; ++i)
+	{
+		const ScreenPoint planet = project(FixedShipPosition(i));
+		const bool destination = i == m_TravelDestinationShip;
+		m_Renderer->DrawEllipse(planet.x, planet.y, 8.0f, 8.0f,
+			destination ? 1.0f : 0.52f, destination ? 0.74f : 0.70f, 0.38f, 1.0f);
+	}
+	const ScreenPoint player = project(m_ShipPosition);
+	m_Renderer->DrawDiamond(player.x, player.y, 10.0f, 7.0f, 0.22f, 0.92f, 1.0f, 1.0f);
 }
 
 void Game::RenderGameplayMinimap()

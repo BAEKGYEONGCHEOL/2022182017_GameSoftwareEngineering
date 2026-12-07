@@ -6,7 +6,7 @@ ShipLevelProfile Game::Level03VesperProfile() const
 	return {4,
 		"vesper",
 		L"불신의 행성 베스퍼",
-		{260.0f, 610.0f},
+		{350.0f, 2200.0f},
 		14,
 		20,
 		52,

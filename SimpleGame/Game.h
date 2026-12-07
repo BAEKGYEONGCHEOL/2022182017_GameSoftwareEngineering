@@ -289,6 +289,7 @@ class Game
 	void RenderFirstLevel();
 	void RenderInterface();
 	void RenderGameplayMinimap();
+	void RenderSpaceMinimap();
 	void DrawCharacter(const WorldPoint& point,
 		float r,
 		float g,
