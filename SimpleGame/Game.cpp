@@ -452,21 +452,30 @@ void DrawMuzzleSparks(PrototypeRenderer* renderer,
 	}
 }
 
+const char* ProjectileMesh(const Projectile& projectile)
+{
+	return projectile.charged ? "projectile_plasma_bolt" :
+		(projectile.ownerType == ProjectileOwnerSurvivor
+			? "projectile_armor_piercing" : "projectile_ballistic");
+}
+
+float ProjectileMeshScale(const Projectile& projectile)
+{
+	return projectile.charged ? 95.0f :
+		(projectile.ownerType == ProjectileOwnerSurvivor ? 125.0f : 140.0f);
+}
+
 void DrawProjectileVisual(const ModelLibrary& modelLibrary,
 	PrototypeRenderer* renderer,
 	const Projectile& projectile,
 	float x,
 	float y)
 {
-	const bool survivorShot = projectile.ownerType == ProjectileOwnerSurvivor;
-	const char* meshName = projectile.charged
-		? "projectile_plasma_bolt"
-		: (survivorShot ? "projectile_armor_piercing" : "projectile_ballistic");
-	const float meshScale = projectile.charged ? 95.0f : (survivorShot ? 125.0f : 140.0f);
 	const float movementAngle = std::atan2(projectile.velocity.y, projectile.velocity.x);
 	const float modelRotation = movementAngle + ModelForwardAxisCorrection;
 
-	modelLibrary.DrawMesh(renderer, meshName, x, y, meshScale, modelRotation);
+	modelLibrary.DrawMesh(renderer, ProjectileMesh(projectile), x, y,
+		ProjectileMeshScale(projectile), modelRotation);
 }
 } // namespace
 
@@ -2927,7 +2936,7 @@ void Game::RenderInterior()
 			position.x,
 			position.y,
 			29.0f,
-			2,
+			1,
 			position.x + position.y,
 			[this, projectile](const ActorTransform& transform)
 			{
@@ -2946,9 +2955,9 @@ void Game::RenderInterior()
 	if (m_CurrentShip == 0)
 	{
 		auto silhouette = [this](const WorldPoint& point, const char* mesh, float scale,
-			float rotation, float red, float green, float blue)
+			float rotation, float red, float green, float blue, float baseHeight = 0.0f)
 		{
-			const ScreenPoint screen = WorldToScreen(point.x, point.y);
+			const ScreenPoint screen = WorldToScreen(point.x, point.y, baseHeight);
 			const float modelHeight = scale * m_ModelLibrary.GetGroundedMeshHeight(mesh, 1.0f);
 			if (std::fabs(screen.x) > m_Renderer->Width() * 0.5f + 80.0f ||
 				screen.y > m_Renderer->Height() * 0.5f ||
@@ -2969,7 +2978,8 @@ void Game::RenderInterior()
 				const bool relay = building.center.x == NoctisRelayCenter.x &&
 					building.center.y == NoctisRelayCenter.y;
 				if (!m_ModelLibrary.OccludesIsometricPoint(buildingMesh,
-					dx * worldToMesh, dy * worldToMesh, modelHeight * 0.5f / NoctisBuildingScale, relay))
+					dx * worldToMesh, dy * worldToMesh,
+					(baseHeight + modelHeight * 0.5f) / NoctisBuildingScale, relay))
 					continue;
 				const float color[] = {red, green, blue};
 				m_ModelLibrary.DrawMesh(m_Renderer, mesh, screen.x, screen.y, scale,
@@ -2980,6 +2990,13 @@ void Game::RenderInterior()
 		auto yaw = [](const WorldPoint& facing) {
 			return std::atan2(facing.y, facing.x) + ModelForwardAxisCorrection;
 		};
+		for (const Projectile& shot : m_Projectiles)
+		{
+			const bool npcShot = shot.ownerType == ProjectileOwnerSurvivor;
+			silhouette(shot.position, ProjectileMesh(shot), ProjectileMeshScale(shot),
+				yaw(shot.velocity), npcShot ? 1.0f : 0.25f,
+				npcShot ? 0.22f : 0.70f, npcShot ? 0.22f : 1.0f, 29.0f);
+		}
 		if (m_PlayerHealth > 0.0f)
 			silhouette(m_Player, "humanoid_armed_body", 18.0f, yaw(m_LastMoveDirection), 0.25f, 0.70f, 1.0f);
 		for (const NeutralNpc& npc : m_NeutralNpcs)
@@ -3970,7 +3987,7 @@ void Game::RenderFirstLevel()
 			projectile.position.x,
 			projectile.position.y,
 			28.0f,
-			4,
+			1,
 			projectile.position.x + projectile.position.y,
 			[this, projectile](const ActorTransform& transform)
 			{
