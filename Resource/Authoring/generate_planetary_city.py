@@ -26,16 +26,18 @@ class Geometry:
     def __init__(self):
         self.vertices, self.faces, self.slots = [], [], []
 
-    def loft(self, x, y, levels, material, sides=4, rotation=(0, 0, 0), window_slot=None):
+    def loft(self, x, y, levels, material, sides=4, rotation=(0, 0, 0), window_slot=None,
+             crown_offsets=None):
         start = len(self.vertices)
         first_z = levels[0][0]
         matrix = Euler(rotation).to_matrix()
-        for z, rx, ry, dx, dy in levels:
+        for level, (z, rx, ry, dx, dy) in enumerate(levels):
             for i in range(sides):
                 angle = math.tau * i / sides + math.pi / sides
                 correction = math.sqrt(2) if sides == 4 else 1
+                crown = crown_offsets[i] if crown_offsets and level == len(levels) - 1 else 0
                 point = matrix @ Vector((dx + correction * rx * math.cos(angle),
-                                         dy + correction * ry * math.sin(angle), z - first_z))
+                                         dy + correction * ry * math.sin(angle), z - first_z + crown))
                 self.vertices.append(point + Vector((x, y, first_z)))
         faces = [tuple(start + i for i in reversed(range(sides)))]
         wall_panels = []
@@ -48,7 +50,11 @@ class Geometry:
                     wall_panels.append(panel)
                 else:
                     faces.append(panel)
-        faces.append(tuple(start + (len(levels)-1)*sides+i for i in range(sides)))
+        rim = tuple(start + (len(levels)-1)*sides+i for i in range(sides))
+        if crown_offsets:
+            faces.extend((rim[0], rim[i], rim[i+1]) for i in range(1, sides-1))
+        else:
+            faces.append(rim)
         self.faces.extend(faces)
         self.slots.extend([material] * len(faces))
         for side, panel in enumerate(wall_panels):
@@ -101,7 +107,7 @@ class Geometry:
 
 
 def story(g, family, floor, ruined):
-    z = .28 + floor * .85
+    z = floor * .85
     profiles = (
         [(0, 0, 2.4-floor*.20, 1.65-floor*.08, 4)],
         [(0, 0, 2.05, 1.73, 12)],
@@ -119,7 +125,9 @@ def story(g, family, floor, ruined):
             d *= .86
         g.loft(x,y,[(z,w*1.04,d*1.04,0,0),(z+.12,w,d,0,0),
                     (z+.73,w,d,0,0),(z+.82,w*1.05,d*1.05,0,0)],0,sides,
-               window_slot=lambda side: 3 if ruined else 4+(side+floor+tower)%2)
+               window_slot=lambda side: 3 if ruined else 4+(side+floor+tower)%2,
+               crown_offsets=[(.13, -.06, .02, .25, -.075)[i % 5]
+                              for i in range(sides)] if broken else None)
         if broken:
             for i in range(3):
                 g.box(x+(i-1)*w*.53, -d*.75, z+.73, .07,.08,.34+i*.10,1,
@@ -133,9 +141,9 @@ def building(family, state):
     g = Geometry()
     ruined = state == 'Collapsed'
     floors = (6, 5, 6, 3, 7)[family]
-    g.box(0,0,0,5.5,4.3,.28,1)
     for floor in range(floors if not ruined else floors-2 if family != 3 else 2):
         story(g, family, floor, ruined)
+    fixture_start = len(g.vertices)
     roof = .28 + floors*.85
     g.box(0,-1.8,.28,.78,.25,.68,3 if ruined else 5)
     if family == 2 and not ruined:
@@ -162,6 +170,17 @@ def building(family, state):
                              (z+.33,.45,.45,0,0)],2,12,(1.18,.75,0))
     if ruined:
         rng = random.Random(700+family)
+        for side in (-1, 1):
+            for i in range(8):
+                x = side * rng.uniform(.6, 2.65)
+                y = -rng.uniform(1.7, 2.55)
+                width = rng.uniform(.11, .40)
+                depth = rng.uniform(.09, .32)
+                height = rng.uniform(.08, .28)
+                g.loft(x, y, [(.28, width, depth, 0, 0),
+                              (.28 + height, width*.50, depth*.68, width*.18, -depth*.13)],
+                       rng.choice((0, 1, 2)), rng.choice((3, 4, 5)),
+                       (0, 0, rng.uniform(-math.pi, math.pi)))
         for i in range(13):
             g.box(rng.uniform(-1.4,2.2),rng.uniform(-1.85,.9),.30+rng.uniform(0,.45),
                   rng.uniform(.26,1.3),rng.uniform(.22,.98),rng.uniform(.12,.49),
@@ -173,6 +192,8 @@ def building(family, state):
         fire_y = (-1.42,-1.58,-1.39,-1.56,-.79)[family]
         z = (2.6, 2.5, 3.44, 1.64, 3.55)[family]
         g.box(fire_x,fire_y-.10,z-.13,.8,.10,.52,6)
+    for vertex in g.vertices[fixture_start:]:
+        vertex.z = max(0, vertex.z - .28)
     return g
 
 
