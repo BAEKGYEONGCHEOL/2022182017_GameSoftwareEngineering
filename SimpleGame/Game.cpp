@@ -197,21 +197,24 @@ const float CampaignPlanetHeightScale = 1.22474487f;
 const float CampaignPlanetSizeMultiplier = 3.0f;
 const float SpaceViewScale = 0.72f;
 
-float PlanetCollisionRadius(int index)
+float PlanetVisualRadiusInWorld(int index)
 {
 	return CampaignPlanets[index].scale * CampaignPlanetSizeMultiplier *
-		1.41421356f / SpaceViewScale + 12.0f;
-}
-
-float PlanetLandingRadius(int index)
-{
-	return PlanetCollisionRadius(index) + 55.0f;
+		1.41421356f / SpaceViewScale;
 }
 const WorldPoint FirstLevelWeaponPosition = {-1.5f, 0.0f};
 const WorldPoint SpaceBoundaryCenter = {0.0f, 1625.0f};
 const float SpaceBoundaryHalfWidth = 3100.0f;
 const float SpaceBoundaryHalfHeight = 3600.0f;
 const size_t SpaceAsteroidCount = 75;
+const bool SpaceAsteroidsEnabled = false;
+const float AsteroidMeshScale = 0.85f;
+
+const char* AsteroidMesh(float radius)
+{
+	const char* meshes[] = {"asteroid_a", "asteroid_b", "asteroid_c", "asteroid_d"};
+	return meshes[static_cast<int>(std::fabs(radius)) % 4];
+}
 
 float QuantizeMeshFacing(float angle)
 {
@@ -784,12 +787,16 @@ void Game::Reset()
 #ifdef _DEBUG
 	m_Quest = FlyToSignal;
 	BeginPersonalShipTravel(1);
-	m_ShipPosition.y += PlanetCollisionRadius(m_CurrentShip) + 30.0f;
+	m_ShipPosition.y += PlanetVisualRadiusInWorld(m_CurrentShip) + 30.0f;
 	m_PreviousShipPosition = m_ShipPosition;
 #endif
-	m_Asteroids.resize(SpaceAsteroidCount);
-	for (size_t i = 0; i < m_Asteroids.size(); ++i)
-		RespawnAsteroid(m_Asteroids[i], i);
+	m_Asteroids.clear();
+	if (SpaceAsteroidsEnabled)
+	{
+		m_Asteroids.resize(SpaceAsteroidCount);
+		for (size_t i = 0; i < m_Asteroids.size(); ++i)
+			RespawnAsteroid(m_Asteroids[i], i);
+	}
 	RebuildMonitoringMapCache();
 }
 
@@ -2004,62 +2011,14 @@ void Game::UpdateShip(float deltaSeconds)
 		m_ShipVelocity.y *= -0.25f;
 		SetMessage(L"항법 경계에 도달했습니다. 항로 안쪽으로 복귀하십시오.", 1.5f);
 	}
-	UpdateAsteroids(deltaSeconds);
-
-	for (int fixedShipIndex = 0; fixedShipIndex < 6; ++fixedShipIndex)
-	{
-		const WorldPoint fixedShipPosition = FixedShipPosition(fixedShipIndex);
-		const float collisionRadius = PlanetCollisionRadius(fixedShipIndex);
-		const float previousDistance = Length(
-			m_PreviousShipPosition.x - fixedShipPosition.x,
-			m_PreviousShipPosition.y - fixedShipPosition.y);
-		if (fixedShipIndex == m_CurrentShip && previousDistance <= collisionRadius)
-			continue;
-		if (DistanceToSegment(fixedShipPosition, m_PreviousShipPosition, m_ShipPosition) >=
-			collisionRadius)
-		{
-			continue;
-		}
-
-		float normalX = m_PreviousShipPosition.x - fixedShipPosition.x;
-		float normalY = m_PreviousShipPosition.y - fixedShipPosition.y;
-		float normalLength = Length(normalX, normalY);
-		if (normalLength <= 0.01f)
-		{
-			normalX = -std::cos(m_ShipAngle);
-			normalY = -std::sin(m_ShipAngle);
-			normalLength = 1.0f;
-		}
-		normalX /= normalLength;
-		normalY /= normalLength;
-		m_ShipPosition.x = fixedShipPosition.x + normalX * (collisionRadius + 1.0f);
-		m_ShipPosition.y = fixedShipPosition.y + normalY * (collisionRadius + 1.0f);
-
-		const float velocityAlongNormal =
-			m_ShipVelocity.x * normalX + m_ShipVelocity.y * normalY;
-		if (velocityAlongNormal < 0.0f)
-		{
-			m_ShipVelocity.x -= velocityAlongNormal * 1.35f * normalX;
-			m_ShipVelocity.y -= velocityAlongNormal * 1.35f * normalY;
-		}
-		m_ShipVelocity.x *= 0.35f;
-		m_ShipVelocity.y *= 0.35f;
-
-		if (m_DamageCooldown <= 0.0f)
-		{
-			m_ShipHealth = std::max(0.0f, m_ShipHealth - 10.0f);
-			m_DamageCooldown = 0.8f;
-			m_ShipImpactFlash = 0.35f;
-			SetMessage(L"함선 선체와 충돌했습니다. 도킹 신호 범위에서 E 키를 누르십시오.", 2.0f);
-		}
-		break;
-	}
+	if (SpaceAsteroidsEnabled)
+		UpdateAsteroids(deltaSeconds);
 
 	const WorldPoint destination = FixedShipPosition(m_TravelDestinationShip);
 	float destinationDistance =
 		Length(m_ShipPosition.x - destination.x, m_ShipPosition.y - destination.y);
 	if ((m_KeyPressed['e'] || m_KeyPressed['E']) &&
-		destinationDistance < PlanetLandingRadius(m_TravelDestinationShip))
+		destinationDistance <= PlanetVisualRadiusInWorld(m_TravelDestinationShip))
 	{
 		m_Mode = Transition;
 		m_TransitionTimer = 0.0f;
@@ -2076,12 +2035,6 @@ void Game::UpdateAsteroids(float deltaSeconds)
 		asteroid.position.y += asteroid.velocity.y * deltaSeconds;
 		asteroid.rotation += asteroid.rotationSpeed * deltaSeconds;
 
-		if (!IsInsideSpaceBoundary(asteroid.position))
-		{
-			RespawnAsteroid(asteroid, i);
-			previousAsteroidPosition = asteroid.position;
-		}
-
 		float dx = m_ShipPosition.x - asteroid.position.x;
 		float dy = m_ShipPosition.y - asteroid.position.y;
 		float finalDistance = Length(dx, dy);
@@ -2090,20 +2043,33 @@ void Game::UpdateAsteroids(float deltaSeconds)
 		WorldPoint relativeEnd = {dx, dy};
 		const WorldPoint relativeOrigin = {0.0f, 0.0f};
 		float sweptDistance = DistanceToSegment(relativeOrigin, relativeStart, relativeEnd);
-		if (sweptDistance < asteroid.radius + 22.0f && m_DamageCooldown <= 0.0f)
+		const float collisionRadius = asteroid.collisionRadius;
+		if (sweptDistance <= collisionRadius)
 		{
-			float normalX = finalDistance > 0.01f ? dx / finalDistance : 1.0f;
-			float normalY = finalDistance > 0.01f ? dy / finalDistance : 0.0f;
-			float separation = std::max(3.0f, asteroid.radius + 22.0f - finalDistance);
-			m_ShipPosition.x += normalX * separation;
-			m_ShipPosition.y += normalY * separation;
-			m_ShipVelocity.x += normalX * 75.0f;
-			m_ShipVelocity.y += normalY * 75.0f;
-			m_ShipHealth = std::max(0.0f, m_ShipHealth - 12.0f);
-			m_DamageCooldown = 1.0f;
-			m_ShipImpactFlash = 0.45f;
-			SetMessage(L"운석 피격! 선체 손상과 항로 이탈이 발생했습니다.", 2.0f);
+			const float startDistance = Length(relativeStart.x, relativeStart.y);
+			const WorldPoint normal = startDistance >= collisionRadius
+				? WorldPoint{relativeStart.x / startDistance, relativeStart.y / startDistance}
+				: (finalDistance > 0.01f ? WorldPoint{dx / finalDistance, dy / finalDistance}
+										: WorldPoint{1.0f, 0.0f});
+			m_ShipPosition = {asteroid.position.x + normal.x * (collisionRadius + 1.0f),
+				asteroid.position.y + normal.y * (collisionRadius + 1.0f)};
+			const float inwardSpeed = (m_ShipVelocity.x - asteroid.velocity.x) * normal.x +
+				(m_ShipVelocity.y - asteroid.velocity.y) * normal.y;
+			if (inwardSpeed < 0.0f)
+			{
+				m_ShipVelocity.x -= normal.x * inwardSpeed * 1.35f;
+				m_ShipVelocity.y -= normal.y * inwardSpeed * 1.35f;
+			}
+			if (m_DamageCooldown <= 0.0f)
+			{
+				m_ShipHealth = std::max(0.0f, m_ShipHealth - 12.0f);
+				m_DamageCooldown = 1.0f;
+				m_ShipImpactFlash = 0.45f;
+				SetMessage(L"운석 피격! 선체 손상과 항로 이탈이 발생했습니다.", 2.0f);
+			}
 		}
+		if (!IsInsideSpaceBoundary(asteroid.position))
+			RespawnAsteroid(asteroid, i);
 	}
 
 	if (m_ShipHealth <= 0.0f)
@@ -2138,7 +2104,7 @@ void Game::RespawnAsteroid(Asteroid& asteroid, size_t asteroidIndex)
 		{
 			const WorldPoint planet = FixedShipPosition(i);
 			if (Length(asteroid.position.x - planet.x, asteroid.position.y - planet.y) <
-				PlanetLandingRadius(i) + 35.0f)
+				PlanetVisualRadiusInWorld(i) + 35.0f)
 			{
 				nearPlanet = true;
 				break;
@@ -2150,6 +2116,8 @@ void Game::RespawnAsteroid(Asteroid& asteroid, size_t asteroidIndex)
 	const float speed = speedDistribution(random);
 	asteroid.velocity = {std::cos(angle) * speed, std::sin(angle) * speed};
 	asteroid.radius = radiusDistribution(random);
+	asteroid.collisionRadius = m_ModelLibrary.GetIsometricMeanRadius(AsteroidMesh(asteroid.radius), 1.0f)
+		* asteroid.radius * AsteroidMeshScale / SpaceViewScale;
 	asteroid.rotation = angleDistribution(random);
 	asteroid.rotationSpeed = unit(random) * 0.75f;
 }
@@ -2614,7 +2582,7 @@ std::wstring Game::InteractionText() const
 		const WorldPoint destination = FixedShipPosition(m_TravelDestinationShip);
 		float distance = Length(
 			m_ShipPosition.x - destination.x, m_ShipPosition.y - destination.y);
-		if (distance >= PlanetLandingRadius(m_TravelDestinationShip))
+		if (distance > PlanetVisualRadiusInWorld(m_TravelDestinationShip))
 			return L"";
 		if (m_Quest == FlyToSignal)
 			return L"[E] 구조 신호에 진입";
@@ -3790,11 +3758,8 @@ void Game::DrawAsteroid(const Asteroid& asteroid)
 {
 	float x = (asteroid.position.x - m_ShipPosition.x) * 0.72f;
 	float y = (asteroid.position.y - m_ShipPosition.y) * 0.72f;
-	const int variant = static_cast<int>(std::fabs(asteroid.radius)) % 4;
-	const char* meshes[] = {"asteroid_a", "asteroid_b", "asteroid_c", "asteroid_d"};
-	m_Renderer->DrawSoftShadow(x + 12.0f, y - 12.0f, asteroid.radius * 2.5f, asteroid.radius, 0.92f);
 	m_ModelLibrary.DrawMesh(
-		m_Renderer, meshes[variant], x, y, asteroid.radius * 0.85f, asteroid.rotation);
+		m_Renderer, AsteroidMesh(asteroid.radius), x, y, asteroid.radius * AsteroidMeshScale, asteroid.rotation);
 }
 
 void Game::RenderFirstLevel()

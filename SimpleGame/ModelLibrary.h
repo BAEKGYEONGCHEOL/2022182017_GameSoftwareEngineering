@@ -68,6 +68,7 @@ class ModelLibrary
 		float localPivotY = 0.0f,
 		bool rotateAroundVisualCenter = false) const;
 	float GetGroundedMeshHeight(const std::string& meshName, float fallback) const;
+	float GetIsometricMeanRadius(const std::string& meshName, float fallback) const;
 	bool OccludesIsometricPoint(
 		const std::string& meshName, float x, float y, float z, bool halfTurn) const;
 	bool GetMeshHalfExtents(const std::string& meshName,

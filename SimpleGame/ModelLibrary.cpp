@@ -292,6 +292,29 @@ bool ModelLibrary::OccludesIsometricPoint(
 	return false;
 }
 
+float ModelLibrary::GetIsometricMeanRadius(const std::string& meshName, float fallback) const
+{
+	const auto mesh = m_Meshes.find(meshName);
+	if (mesh == m_Meshes.end() || mesh->second.empty())
+		return fallback;
+	float minX = 1.0e9f, minY = 1.0e9f;
+	float maxX = -1.0e9f, maxY = -1.0e9f;
+	for (const MeshTriangle& triangle : mesh->second)
+	{
+		for (int i = 0; i < 9; i += 3)
+		{
+			const float* p = triangle.positions + i;
+			const float x = p[0] - p[1];
+			const float y = p[2] - (p[0] + p[1]) * 0.5f;
+			minX = std::min(minX, x);
+			maxX = std::max(maxX, x);
+			minY = std::min(minY, y);
+			maxY = std::max(maxY, y);
+		}
+	}
+	return ((maxX - minX) + (maxY - minY)) * 0.25f;
+}
+
 float ModelLibrary::GetGroundedMeshHeight(const std::string& meshName, float fallback) const
 {
 	const auto bounds = m_MeshBounds.find(meshName);
@@ -495,21 +518,23 @@ bool ModelLibrary::LoadMeshFile(const char* path)
 		}
 		const bool preserveGroundPivot = preserveModelOrigin ||
 			meshEntry.first.compare(0, 5, "TREE_") == 0;
+		const bool centerPlanet = meshEntry.first.compare(0, 7, "PLANET_") == 0;
 		const float centerX = preserveGroundPivot ? 0.0f : (minimumX + maximumX) * 0.5f;
 		const float centerY = preserveGroundPivot ? 0.0f : (minimumY + maximumY) * 0.5f;
-		const float baseZ = preserveModelOrigin ? 0.0f : minimumZ;
+		const float middleZ = (minimumZ + maximumZ) * 0.5f;
+		// Orbital bodies rotate and draw around their center, not a ground contact.
+		const float originZ = preserveModelOrigin ? 0.0f : (centerPlanet ? middleZ : minimumZ);
 		m_MeshBounds[meshEntry.first] = {
 			std::max(std::fabs(minimumX - centerX), std::fabs(maximumX - centerX)),
 			std::max(std::fabs(minimumY - centerY), std::fabs(maximumY - centerY)),
-			preserveModelOrigin ? (minimumZ + maximumZ) * 0.5f :
-				(maximumZ - minimumZ) * 0.5f};
+			middleZ - originZ};
 		for (MeshTriangle& triangle : meshEntry.second)
 		{
 			for (int vertex = 0; vertex < 3; ++vertex)
 			{
 				triangle.positions[vertex * 3] -= centerX;
 				triangle.positions[vertex * 3 + 1] -= centerY;
-				triangle.positions[vertex * 3 + 2] -= baseZ;
+				triangle.positions[vertex * 3 + 2] -= originZ;
 			}
 		}
 		m_Meshes[meshEntry.first] = std::move(meshEntry.second);

@@ -167,6 +167,7 @@ struct Asteroid
 	WorldPoint position;
 	WorldPoint velocity;
 	float radius;
+	float collisionRadius;
 	float rotation;
 	float rotationSpeed;
 };
