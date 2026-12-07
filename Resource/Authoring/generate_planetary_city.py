@@ -1,0 +1,218 @@
+"""Build the standalone planetary city asset library and its contact sheet."""
+import math
+import random
+from pathlib import Path
+
+import bpy
+from mathutils import Euler, Vector
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PALETTE = (
+    ('Concrete', (.24, .27, .30), 0),
+    ('DarkMetal', (.08, .10, .13), 0),
+    ('Trim', (.37, .41, .44), 0),
+    ('DarkGlass', (.023, .033, .044), 0),
+    ('CyanGlass', (.045, .64, .85), 2),
+    ('AmberGlass', (.96, .45, .10), 2),
+    ('FireOrange', (1, .16, .015), 3),
+    ('FireYellow', (1, .63, .06), 4),
+    ('Soot', (.039, .035, .033), 0),
+)
+FAMILIES = ('TerraceHousing', 'RoundClinic', 'SkybridgeOffices', 'PowerPlant', 'CommsTower')
+STATES = ('Lit', 'Burning', 'Collapsed')
+
+
+class Geometry:
+    def __init__(self):
+        self.vertices, self.faces, self.slots = [], [], []
+
+    def loft(self, x, y, levels, material, sides=4, rotation=(0, 0, 0)):
+        start = len(self.vertices)
+        first_z = levels[0][0]
+        matrix = Euler(rotation).to_matrix()
+        for z, rx, ry, dx, dy in levels:
+            for i in range(sides):
+                angle = math.tau * i / sides + math.pi / sides
+                correction = math.sqrt(2) if sides == 4 else 1
+                point = matrix @ Vector((dx + correction * rx * math.cos(angle),
+                                         dy + correction * ry * math.sin(angle), z - first_z))
+                self.vertices.append(point + Vector((x, y, first_z)))
+        faces = [tuple(start + i for i in reversed(range(sides)))]
+        for j in range(len(levels) - 1):
+            a = start + j * sides
+            for i in range(sides):
+                k = (i + 1) % sides
+                faces.append((a+i, a+k, a+sides+k, a+sides+i))
+        faces.append(tuple(start + (len(levels)-1)*sides+i for i in range(sides)))
+        self.faces.extend(faces)
+        self.slots.extend([material] * len(faces))
+
+    def box(self, x, y, z, w, d, h, material, rotation=(0, 0, 0)):
+        self.loft(x, y, [(z, w/2, d/2, 0, 0), (z+h, w/2, d/2, 0, 0)],
+                  material, rotation=rotation)
+
+    def create(self, name, collection, materials):
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(self.vertices, [], self.faces)
+        mesh.update()
+        assert not mesh.validate()
+        for material in materials:
+            mesh.materials.append(material)
+        for polygon, slot in zip(mesh.polygons, self.slots):
+            polygon.material_index = slot
+        obj = bpy.data.objects.new(name, mesh)
+        collection.objects.link(obj)
+        return obj
+
+
+def story(g, family, floor, ruined):
+    z = .28 + floor * .85
+    profiles = (
+        [(0, 0, 2.4-floor*.20, 1.65-floor*.08, 4)],
+        [(0, 0, 2.05, 1.73, 12)],
+        [(-1.32, 0, .94, 1.38, 4), (1.32, 0, .94, 1.38, 4)],
+        [(0, 0, 2.35-floor*.37, 1.62-floor*.13, 4)],
+        [(0, 0, 1.43-floor*.13, 1.16-floor*.11, 4)],
+    )
+    for tower, (x, y, w, d, sides) in enumerate(profiles[family]):
+        broken = ruined and floor >= (1 if family == 3 else 2)
+        if broken and tower == 1:
+            continue
+        if broken:
+            x -= w*.42
+            w *= .55
+            d *= .86
+        g.loft(x,y,[(z,w*1.04,d*1.04,0,0),(z+.12,w,d,0,0),
+                    (z+.73,w,d,0,0),(z+.82,w*1.05,d*1.05,0,0)],0,sides)
+        if broken:
+            for i in range(3):
+                g.box(x+(i-1)*w*.53, -d*.75, z+.73, .07,.08,.34+i*.10,1,
+                      (.2, -.25+i*.22, 0))
+        for i in range(4 if w > 1.3 else 2):
+            n = 4 if w > 1.3 else 2
+            offset = (i-(n-1)/2)*w*1.38/n
+            depth = d * math.sqrt(1-(offset/w)**2) if sides == 12 else d
+            if sides == 12:
+                depth *= .97
+            slot = 3 if ruined else 4+(i+floor+tower)%2
+            g.box(x+offset,-depth-.015,z+.27,w/n*.94,.075,.28,slot)
+            g.box(x+w+.015,y+offset*.70,z+.27,.075,w/n*.68,.28,slot)
+        if not broken:
+            for side in (-1, 1):
+                g.box(x+side*w*.88,-d-.045,z,.11,.18,.75,2)
+
+
+def building(family, state):
+    g, fire = Geometry(), Geometry()
+    ruined = state == 'Collapsed'
+    floors = (6, 5, 6, 3, 7)[family]
+    g.box(0,0,0,5.5,4.3,.28,1)
+    for floor in range(floors if not ruined else floors-2 if family != 3 else 2):
+        story(g, family, floor, ruined)
+    roof = .28 + floors*.85
+    g.box(0,-1.8,.28,.78,.25,.68,3 if ruined else 5)
+    if family == 2 and not ruined:
+        g.box(0,.05,2.88,1.3,1.1,.72,0)
+        g.box(0,-.53,3.11,.78,.06,.22,4)
+    if family == 1 and not ruined:
+        g.box(0,-1.77,2.55,.78,.19,.72,1)
+        g.box(0,-1.89,2.78,.54,.05,.14,4)
+        g.box(0,-1.89,2.59,.14,.05,.52,4)
+    if family == 3:
+        for x in (-.64,.64):
+            top = roof + (1.6 if ruined else 2.35)
+            g.loft(x,.68,[(roof-.9,.26,.26,0,0),(top-.15,.19,.19,0,0),
+                          (top,.22,.22,0,0)],1,10, (0,.22 if ruined else 0,0))
+            if not ruined:
+                g.loft(x,.68,[(top-.30,.205,.205,0,0),(top-.20,.205,.205,0,0)],5,10)
+    elif not ruined:
+        for x in (-.44,.40):
+            g.box(x,.28,roof,.48,.63,.32,1)
+            g.loft(x,.28,[(roof+.31,.045,.045,0,0),(roof+.94,.027,.027,0,0)],2,8)
+    if family == 4 and not ruined:
+        for z in (3.2,4.55):
+            g.loft(.62,-.44,[(z,.12,.12,0,0),(z+.24,.38,.38,0,0),
+                             (z+.33,.45,.45,0,0)],2,12,(1.18,.75,0))
+    if ruined:
+        rng = random.Random(700+family)
+        for i in range(13):
+            g.box(rng.uniform(-1.4,2.2),rng.uniform(-1.85,.9),.30+rng.uniform(0,.45),
+                  rng.uniform(.26,1.3),rng.uniform(.22,.98),rng.uniform(.12,.49),
+                  i%3,(rng.uniform(-.6,.6),rng.uniform(-.55,.55),rng.uniform(-3,3)))
+        for i in range(3):
+            g.box(.65+i*.38,-.8+i*.3,.38,.58,1.38,.20,0,(.7,-.75,.18+i*.23))
+    elif state == 'Burning':
+        fire_x = (1.25, .95, 1.27, .96, .38)[family]
+        fire_y = (-1.42,-1.58,-1.39,-1.56,-.79)[family]
+        z = (2.6, 2.5, 3.44, 1.64, 3.55)[family]
+        fire.box(fire_x,fire_y-.10,z-.13,.8,.10,.52,8)
+        for i in range(5):
+            x = fire_x + (i-2)*.17
+            h = .46 + (2-abs(i-2))*.24
+            fire.loft(x,fire_y-.23,[(z,.13,.16,0,0),(z+h*.38,.195,.19,.04,0),
+                                    (z+h,.009,.009,.22,.08)],6,5)
+            fire.loft(x,fire_y-.36,[(z,.087,.08,0,0),(z+h*.24,.105,.08,0,0),
+                                    (z+h*.59,.004,.004,.09,0)],7,5)
+    return g, fire
+
+
+def main():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.preferences.filepaths.save_version = 0
+    scene = bpy.context.scene
+    scene.unit_settings.system = 'METRIC'
+    materials = []
+    for name, rgb, emission in PALETTE:
+        mat = bpy.data.materials.new('CITY_' + name)
+        mat.diffuse_color = (*rgb, 1)
+        mat.use_nodes = True
+        shader = mat.node_tree.nodes.get('Principled BSDF')
+        shader.inputs['Base Color'].default_value = (*rgb,1)
+        shader.inputs['Emission Color'].default_value = (*rgb,1)
+        shader.inputs['Emission Strength'].default_value = emission
+        materials.append(mat)
+    for i, family in enumerate(FAMILIES):
+        for j, state in enumerate(STATES):
+            name = f'CITY_{i+1:02d}_{family}_{state}'
+            asset = bpy.data.collections.new(name)
+            asset.asset_mark()
+            asset.asset_data.description = f'{family}, {state}. Ground pivot, front -Y.'
+            g, fire = building(i,state)
+            model = g.create(name+'_Structure',asset,materials)
+            if state == 'Collapsed':
+                used = {p.material_index for p in model.data.polygons}
+                assert not any(PALETTE[slot][2] for slot in used)
+            if fire.faces:
+                fire.create(name+'_Fire',asset,materials)
+            instance = bpy.data.objects.new(name,None)
+            instance.instance_type = 'COLLECTION'
+            instance.instance_collection = asset
+            instance.location = ((i-2)*7.4,(1-j)*12,0)
+            scene.collection.objects.link(instance)
+    assert sum(c.asset_data is not None for c in bpy.data.collections) == 15
+    scene.world = bpy.data.worlds.new('Studio')
+    scene.world.color = (.12,.12,.12)
+    bpy.ops.object.camera_add(location=(12,-42,52))
+    cam = bpy.context.object
+    cam.rotation_euler = (Vector((0,0,2.6))-cam.location).to_track_quat('-Z','Y').to_euler()
+    cam.data.type = 'ORTHO'
+    cam.data.ortho_scale = 44
+    scene.camera = cam
+    for location, power, size in [((-12,-12,24),6500,18),((13,12,23),5500,15)]:
+        bpy.ops.object.light_add(type='AREA',location=location)
+        light = bpy.context.object
+        light.rotation_euler = (-light.location).to_track_quat('-Z','Y').to_euler()
+        light.data.energy = power
+        light.data.size = size
+    scene.render.engine = 'BLENDER_EEVEE'
+    scene.render.resolution_x = 1800
+    scene.render.resolution_y = 1340
+    scene.render.resolution_percentage = 100
+    scene.render.filepath = str(ROOT/'Previews'/'PlanetaryCity_BuildingAssets.png')
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'Libraries'/'PlanetaryCity_Buildings.blend'), compress=True)
+    bpy.ops.render.render(write_still=True)
+
+
+if __name__ == '__main__':
+    main()

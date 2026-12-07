@@ -50,10 +50,14 @@ void Game::UpdateOnFoot(float deltaSeconds)
 			m_Player.y = nextY;
 	}
 
-	if (m_Quest == FindCore && m_Player.x > 5.0f && m_Player.y > 5.0f)
+	if (m_Quest == FindCore)
 	{
-		for (size_t i = 0; i < m_Enemies.size(); ++i)
-			m_Enemies[i].active = m_Enemies[i].health > 0;
+		for (Enemy& enemy : m_Enemies)
+		{
+			if (enemy.health > 0 &&
+				Length(m_Player.x - enemy.position.x, m_Player.y - enemy.position.y) < 9.0f)
+				enemy.active = true;
+		}
 	}
 
 	if (m_MousePressed)
@@ -72,7 +76,7 @@ void Game::UpdateOnFoot(float deltaSeconds)
 		std::chrono::duration<double, std::milli>(projectileEnd - projectileStart).count();
 	if (m_KeyPressed['e'] || m_KeyPressed['E'])
 		HandleInteraction();
-	if ((m_KeyPressed['r'] || m_KeyPressed['R']) && m_Quest != InspectTerminal &&
+	if ((m_KeyPressed['r'] || m_KeyPressed['R']) &&
 		m_ReloadTimer <= 0.0f)
 	{
 		m_ReloadTimer = 0.8f;
@@ -107,8 +111,7 @@ bool Game::IsTutorialAreaWalkable(float x, float y, float radius) const
 		{-diagonal, -diagonal}};
 	for (int sample = 0; sample < 9; ++sample)
 	{
-		// Tutorial walls are generated from integer floor tiles, so collision must use
-		// the same half-tile boundary instead of the analytic room dimensions.
+		// Match the movement boundary to the rendered ground tiles.
 		const float sampleX = x + sampleOffsets[sample][0];
 		const float sampleY = y + sampleOffsets[sample][1];
 		const float tileCenterX = std::floor(sampleX + 0.5f);
@@ -121,30 +124,5 @@ bool Game::IsTutorialAreaWalkable(float x, float y, float radius) const
 
 bool Game::IsTutorialFloor(float x, float y) const
 {
-	const float roomHalfSize = 8.0f;
-	const float corridorHalfWidth = 1.75f;
-	const float centers[] = {-13.0f, 13.0f};
-	for (int xIndex = 0; xIndex < 2; ++xIndex)
-	{
-		for (int yIndex = 0; yIndex < 2; ++yIndex)
-		{
-			if (std::fabs(x - centers[xIndex]) <= roomHalfSize &&
-				std::fabs(y - centers[yIndex]) <= roomHalfSize)
-				return true;
-		}
-	}
-
-	const bool horizontalCorridor = std::fabs(x) <= 5.0f &&
-		(std::fabs(y + 13.0f) <= corridorHalfWidth ||
-			std::fabs(y - 13.0f) <= corridorHalfWidth);
-	const bool verticalCorridor = std::fabs(y) <= 5.0f &&
-		(std::fabs(x + 13.0f) <= corridorHalfWidth ||
-			std::fabs(x - 13.0f) <= corridorHalfWidth);
-	const bool dockingBay =
-		std::fabs(x + 28.0f) <= 4.5f && std::fabs(y + 28.0f) <= 4.5f;
-	const bool dockingHorizontal =
-		y >= -29.75f && y <= -26.25f && x >= -28.0f && x <= -20.0f;
-	const bool dockingVertical =
-		x >= -21.75f && x <= -18.25f && y >= -28.0f && y <= -13.0f;
-	return horizontalCorridor || verticalCorridor || dockingBay || dockingHorizontal || dockingVertical;
+	return x >= -34.0f && x <= 22.0f && y >= -34.0f && y <= 22.0f;
 }

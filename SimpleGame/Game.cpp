@@ -25,8 +25,25 @@ const float ShipUpHeading = Pi * 0.5f;
 const float TileWidth = 64.0f;
 const float TileHeight = 32.0f;
 const float WallMeshScale = (TileWidth - 1.0f) * 0.25f;
+struct NoctisBuilding
+{
+	WorldPoint center;
+	float halfWidth;
+	float halfHeight;
+};
+
+const NoctisBuilding NoctisBuildings[] = {
+	{{-8.0f, -5.0f}, 2.0f, 3.0f}, {{3.0f, -7.0f}, 3.0f, 2.0f},
+	{{-7.0f, 5.0f}, 2.0f, 2.0f}, {{3.0f, 5.0f}, 2.0f, 3.0f},
+	{{16.0f, -4.0f}, 2.0f, 3.0f}
+};
+
+bool IsNoctisUrban(float x, float y)
+{
+	return x >= -19.0f && y >= -17.0f;
+}
+
 const WorldPoint TerminalPosition = {-16.0f, -15.0f};
-const WorldPoint TutorialWeaponPosition = {-10.0f, -14.0f};
 const WorldPoint TutorialRecordPositions[] = {
 	{10.0f, -13.0f}, {-11.0f, 12.0f}, {12.0f, 10.0f}};
 const WorldPoint SignalPosition = {-9.0f, 13.0f};
@@ -456,7 +473,7 @@ Game::~Game()
 void Game::Reset()
 {
 	m_Mode = OnFoot;
-	m_Quest = InspectTerminal;
+	m_Quest = FindCore;
 	m_Paused = false;
 	m_CoreRecovered = false;
 	m_NoctisSystemsOnline = false;
@@ -487,7 +504,7 @@ void Game::Reset()
 	m_ReloadTimer = 0.0f;
 	m_Projectiles.clear();
 	m_ExperienceOrbs.clear();
-	m_LevelWeaponCollected = false;
+	m_LevelWeaponCollected = true;
 	m_AmmoInMagazine = 12;
 	m_SpareMagazines = 3;
 	m_ShotsFired = 0;
@@ -525,7 +542,7 @@ void Game::Reset()
 	m_AsteroidSpawnCounter = 0;
 	m_CurrentShip = 0;
 	m_TravelDestinationShip = 1;
-	m_Message = L"WASD: 이동    E: 상호작용";
+	m_Message = L"노크티스 착륙장 · 숲길을 지나 정전된 도시를 조사하십시오."
 	m_MessageTimer = 6.0f;
 	m_Dialogue.clear();
 	m_DialogueSpeakerPosition = m_Player;
@@ -551,6 +568,7 @@ void Game::Reset()
 	m_LevelInteriorProps.clear();
 
 	m_Enemies.clear();
+	m_Enemies.push_back({{-21.0f, -18.0f}, 2, false, 0.0f, {-21.0f, -18.0f}, 0.7f});
 	m_Enemies.push_back({{15.0f, 11.0f}, 2, false, 0.0f, {15.0f, 11.0f}, 0.0f});
 	m_Enemies.push_back({{11.0f, 16.0f}, 2, false, 0.0f, {11.0f, 16.0f}, 1.4f});
 	m_Enemies.push_back({{17.0f, 17.0f}, 2, false, 0.0f, {17.0f, 17.0f}, 2.8f});
@@ -562,7 +580,7 @@ void Game::Reset()
 	m_NeutralNpcs.push_back({{-11.0f, 10.0f}, false, 0.8f, 0, false, 3.0f});
 	m_NeutralNpcs.push_back({{16.5f, -16.0f}, false, 2.4f, 1, false, 3.0f});
 
-	// The tutorial introduces survivor states gradually across its four connected rooms.
+	// Survivors are scattered across the streets and outskirts.
 	m_TutorialSurvivors.clear();
 	m_TutorialSurvivors.push_back(
 		{{-14.0f, -10.0f}, 100, false, SurvivorFrozen, 3, 0.35f, 0.0f, 0.0f, {-14.0f, -10.0f}, false, false, {1.0f, 0.0f}, -1});
@@ -780,14 +798,14 @@ void Game::Update(float deltaSeconds)
 					m_Quest = ExploreErebus;
 					GenerateFirstLevel();
 					m_LevelWeaponCollected = true;
-					SetMessage(L"거대 수송선 에레보스: 생존자와 기록을 조사하고 적대 개체를 제압하십시오.", 5.0f);
+					SetMessage(L"에레보스 행성 착륙 완료. 생존자와 기록을 조사하고 적대 개체를 제압하십시오.", 5.0f);
 				}
 				else if (m_CurrentShip == 0 && m_Quest == ReturnToNoctis)
 				{
 					m_Mode = OnFoot;
 					m_Quest = BoardPersonalShipToStation;
 					m_Player = {-23.0f, -28.0f};
-					SetMessage(L"노크티스 도킹 구역으로 귀환했습니다. 개인 우주선으로 정거장 항로를 선택하십시오.", 5.0f);
+					SetMessage(L"노크티스 착륙장으로 귀환했습니다. 개인 우주선으로 정거장 항로를 선택하십시오.", 5.0f);
 				}
 				else if (m_CurrentShip == 2 && m_Quest == FlyToStation)
 				{
@@ -1273,8 +1291,7 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 
 void Game::HandleAttack()
 {
-	if (m_Quest == InspectTerminal || m_Quest == CollectTutorialWeapon ||
-		m_AttackCooldown > 0.0f || m_ReloadTimer > 0.0f ||
+	if (m_AttackCooldown > 0.0f || m_ReloadTimer > 0.0f ||
 		(m_Mode == FirstLevel && !m_LevelWeaponCollected))
 		return;
 
@@ -1379,7 +1396,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 						AwardExperience(25, enemy.position);
 				}
 				if (m_Mode != FirstLevel && AllEnemiesDefeated())
-					SetMessage(L"구역이 확보되었습니다. 항법 코어를 회수하십시오.", 2.5f);
+					SetMessage(L"구역이 확보되었습니다. 전력 코어를 회수하십시오.", 2.5f);
 			}
 		}
 
@@ -1597,6 +1614,12 @@ bool Game::IsBlockedByInteriorFixture(
 
 	if (!firstLevel)
 	{
+		for (const NoctisBuilding& building : NoctisBuildings)
+		{
+			if (std::fabs(x - building.center.x) < building.halfWidth + radius &&
+				std::fabs(y - building.center.y) < building.halfHeight + radius)
+				return true;
+		}
 		const Obstacle terminal = BuildMeshCollision(TerminalPosition.x,
 			TerminalPosition.y,
 			"replacement_medical_terminal",
@@ -1678,16 +1701,15 @@ void Game::HandleInteraction()
 		npc.talked = true;
 		return;
 	}
-	if (m_Quest == InspectTerminal && IsNear(TerminalPosition, 1.15f))
+	if (m_CurrentShip == 0 && IsNear(TerminalPosition, 1.15f))
 	{
-		m_Quest = CollectTutorialWeapon;
-		SetMessage(L"함선 AI: 무기 보관함이 해제되었습니다. 펄스 카빈을 회수하십시오.", 3.2f);
-		return;
-	}
-	if (m_Quest == CollectTutorialWeapon && IsNear(TutorialWeaponPosition, 1.2f))
-	{
-		m_Quest = FindCore;
-		SetMessage(L"펄스 카빈을 획득했습니다. 기관실의 공허종을 처치하고 항법 코어를 회수하십시오.", 4.0f);
+		if (m_NoctisSystemsOnline)
+		{
+			m_PlayerHealth = m_PlayerMaxHealth;
+			SetMessage(L"의료 장치가 체력을 회복했습니다.", 3.0f);
+		}
+		else
+			SetMessage(L"의료 장치 전력 부족. 전력 코어를 회수해 도시 전력을 복구하십시오.", 3.0f);
 		return;
 	}
 	for (int recordIndex = 0; recordIndex < 3; ++recordIndex)
@@ -1697,7 +1719,7 @@ void Game::HandleInteraction()
 		m_TutorialRecordsRead[recordIndex] = true;
 		const wchar_t* records[] = {
 			L"승무 기록: 누구도 이 전쟁을 원하지 않았다. 경보가 울릴 때마다 사람들은 서로의 손을 잡았다.",
-			L"보안 기록: 선내 침입체는 심연문 실험실에서 시작되었다. 외부 침입이라는 공식 발표와 다르다.",
+			L"보안 기록: 도시 외곽에서 공허종의 흔적이 확인됐다. 공식 보고서에는 기록되지 않았다.",
 			L"항법 기록: 에레보스의 구조 신호가 반복된다. 생존자가 있다면 아직 늦지 않았을지도 모른다."};
 		SetMessage(records[recordIndex], 5.0f);
 		return;
@@ -1712,19 +1734,19 @@ void Game::HandleInteraction()
 	{
 		m_CoreRecovered = true;
 		m_Quest = ActivateNoctisSystems;
-		SetMessage(L"항법 코어를 회수했습니다. 함교 제어 장치에서 노크티스의 시스템을 복구하십시오.", 4.0f);
+		SetMessage(L"전력 코어를 회수했습니다. 도시 전력 제어소에서 전력을 복구하십시오.", 4.0f);
 		return;
 	}
 	if (m_CurrentShip == 0 && !m_CoreRecovered && IsNear(CockpitPosition, 1.25f))
 	{
-		SetMessage(L"항법 제어 장치가 응답하지 않습니다. 기관실에서 항법 코어를 먼저 회수하십시오.", 4.0f);
+		SetMessage(L"도시 전력 제어소가 응답하지 않습니다. 전력 코어를 먼저 회수하십시오.", 4.0f);
 		return;
 	}
 	if (m_Quest == ActivateNoctisSystems && IsNear(CockpitPosition, 1.25f))
 	{
 		m_NoctisSystemsOnline = true;
 		m_Quest = BoardPersonalShipToErebus;
-		SetMessage(L"노크티스 시스템 복구 완료. 도킹 통로를 따라 개인 우주선으로 복귀하십시오.", 5.0f);
+		SetMessage(L"노크티스 전력 복구 완료. 착륙장의 개인 우주선으로 돌아가 에레보스로 출항하십시오.", 5.0f);
 		return;
 	}
 	if (m_Quest == BoardPersonalShipToErebus &&
@@ -2015,7 +2037,7 @@ std::wstring Game::ObjectiveText() const
 	if (m_Mode == FirstLevel)
 	{
 		if (m_Quest == BoardPersonalShipToNoctis)
-			return L"에레보스: 도킹 구역의 개인 우주선으로 복귀하십시오 [E]";
+			return L"에레보스: 착륙장의 개인 우주선으로 복귀하십시오 [E]";
 		if (!AreLevelEnginesActive())
 			return L"에레보스: 보조 엔진을 모두 가동하십시오";
 		if (!AreLevelHostilesCleared())
@@ -2024,26 +2046,22 @@ std::wstring Game::ObjectiveText() const
 	}
 
 	if ((m_Mode == ShipControl || m_Mode == Transition) && m_Quest == ReturnToNoctis)
-		return L"목표: 연구선 노크티스에 도킹하십시오";
+		return L"목표: 노크티스 행성에 착륙하십시오";
 	if ((m_Mode == ShipControl || m_Mode == Transition) && m_Quest == FlyToStation)
 		return L"목표: 거대 우주 정거장에 도킹하십시오";
-	if (m_Quest == InspectTerminal)
-		return L"목표: 의료실 단말기를 조사하십시오 [E]";
-	if (m_Quest == CollectTutorialWeapon)
-		return L"목표: 무기 보관함에서 펄스 카빈을 획득하십시오 [E]";
 	if (m_Quest == FindCore && !AllEnemiesDefeated())
-		return L"목표: 기관실로 이동하여 침입체를 제거하십시오";
+		return L"목표: 숲길과 도시의 공허종을 처치하십시오";
 	if (m_Quest == FindCore)
-		return L"목표: 항법 코어를 회수하십시오 [E]";
+		return L"목표: 전력 코어를 회수하십시오 [E]";
 	if (m_Quest == ActivateNoctisSystems)
-		return L"목표: 함교에서 노크티스 시스템을 복구하십시오 [E]";
+		return L"목표: 도시 전력 제어소에서 전력을 복구하십시오 [E]";
 	if (m_Quest == BoardPersonalShipToErebus)
-		return L"목표: 도킹 구역의 개인 우주선으로 복귀하십시오 [E]";
+		return L"목표: 착륙장의 개인 우주선으로 복귀하십시오 [E]";
 	if (m_Quest == FlyToSignal)
-		return L"목표: 개인 우주선으로 에레보스에 도킹하십시오";
+		return L"목표: 에레보스 행성에 착륙하십시오";
 	if (m_Quest == BoardPersonalShipToStation)
 		return L"목표: 개인 우주선으로 복귀하여 정거장 항로를 선택하십시오 [E]";
-	return L"현재 위치: 연구선 노크티스";
+	return L"현재 위치: 노크티스 행성";
 }
 
 std::vector<std::wstring> Game::ObjectiveLines() const
@@ -2054,7 +2072,7 @@ std::vector<std::wstring> Game::ObjectiveLines() const
 		if (m_Quest == BoardPersonalShipToNoctis)
 		{
 			objectives.push_back(L"[완료] 에레보스 시스템 복구");
-			objectives.push_back(L"[진행] 도킹 구역의 개인 우주선으로 복귀");
+			objectives.push_back(L"[진행] 착륙장의 개인 우주선으로 복귀");
 			return objectives;
 		}
 		int activeEngineCount = 0;
@@ -2306,10 +2324,7 @@ std::string Game::BuildMonitoringJson() const
 			 << ",\"region\":" << JsonString(region) << ",\"type\":" << JsonString(type)
 			 << ",\"position\":{\"x\":" << position.x << ",\"y\":" << position.y << "}}";
 	};
-	if (m_Quest == InspectTerminal)
-		appendObject("noctis_terminal", L"함선 터미널", "noctis", "terminal", TerminalPosition);
-	if (m_Quest == CollectTutorialWeapon)
-		appendObject("noctis_weapon", L"훈련용 무기", "noctis", "pickup", TutorialWeaponPosition);
+	appendObject("noctis_terminal", L"의료 장치", "noctis", "terminal", TerminalPosition);
 	for (size_t index = 0; index < 3; ++index)
 		appendObject("noctis_record_" + std::to_string(index), L"함선 기록", "noctis", "document", TutorialRecordPositions[index]);
 	if (!m_CoreRecovered)
@@ -2380,62 +2395,8 @@ void Game::RebuildMonitoringMapCache()
 {
 	++m_MonitoringMapRevision;
 	m_MonitoringMapJson = BuildMonitoringMapJson();
-	RebuildGameplayMinimapCache();
 	if (m_MonitoringServer != NULL && m_MonitoringServer->IsRunning())
 		m_MonitoringServer->SetMapJson(m_MonitoringMapJson);
-}
-
-void Game::RebuildGameplayMinimapCache()
-{
-	m_TutorialMinimapTiles.clear();
-	for (int cellY = -34; cellY <= 22; cellY += 2)
-	{
-		for (int cellX = -34; cellX <= 22; cellX += 2)
-		{
-			bool walkable = false;
-			for (int offsetY = 0; offsetY < 2 && !walkable; ++offsetY)
-				for (int offsetX = 0; offsetX < 2 && !walkable; ++offsetX)
-					walkable = IsTutorialFloor(
-						static_cast<float>(cellX + offsetX), static_cast<float>(cellY + offsetY));
-			if (walkable)
-				m_TutorialMinimapTiles.push_back(
-					{{static_cast<float>(cellX) + 0.5f, static_cast<float>(cellY) + 0.5f}, 1, 0.0f});
-		}
-	}
-
-	m_FirstLevelMinimapTiles.clear();
-	const int cellSize = 20;
-	const int halfSize = m_FirstLevelSize / 2;
-	const int cellCount = (m_FirstLevelSize + cellSize - 1) / cellSize;
-	std::vector<int> occupiedCells(static_cast<size_t>(cellCount * cellCount), 0);
-	std::vector<int> roomCells(static_cast<size_t>(cellCount * cellCount), 0);
-	for (size_t index = 0; index < m_FirstLevelFloorVisuals.size(); ++index)
-	{
-		const MapVisualTile& tile = m_FirstLevelFloorVisuals[index];
-		const int tileX = static_cast<int>(tile.position.x) + halfSize;
-		const int tileY = static_cast<int>(tile.position.y) + halfSize;
-		const int cellX = tileX / cellSize;
-		const int cellY = tileY / cellSize;
-		if (cellX < 0 || cellX >= cellCount || cellY < 0 || cellY >= cellCount)
-			continue;
-		const size_t cellIndex = static_cast<size_t>(cellY * cellCount + cellX);
-		occupiedCells[cellIndex] = 1;
-		if (tile.type == 2)
-			roomCells[cellIndex] = 1;
-	}
-	for (int cellY = 0; cellY < cellCount; ++cellY)
-	{
-		for (int cellX = 0; cellX < cellCount; ++cellX)
-		{
-			const size_t cellIndex = static_cast<size_t>(cellY * cellCount + cellX);
-			if (occupiedCells[cellIndex] == 0)
-				continue;
-			const float worldX = static_cast<float>(cellX * cellSize - halfSize) + (cellSize - 1) * 0.5f;
-			const float worldY = static_cast<float>(cellY * cellSize - halfSize) + (cellSize - 1) * 0.5f;
-			m_FirstLevelMinimapTiles.push_back(
-				{{worldX, worldY}, roomCells[cellIndex] != 0 ? 2 : 1, 0.0f});
-		}
-	}
 }
 
 void Game::PublishMonitoringState(float deltaSeconds, bool force)
@@ -2468,10 +2429,10 @@ std::wstring Game::InteractionText() const
 		if (m_Quest == FlyToSignal)
 			return L"[E] 구조 신호에 진입";
 		if (m_TravelDestinationShip == 0)
-			return L"[E] 노크티스에 도킹";
+			return L"[E] 노크티스에 착륙";
 		if (m_TravelDestinationShip == 2)
 			return L"[E] 거대 우주 정거장에 도킹";
-		return L"[E] 에레보스에 도킹";
+		return L"[E] 에레보스에 착륙";
 	}
 	if (m_Mode == FirstLevel && !m_LevelWeaponCollected && IsNear(FirstLevelWeaponPosition, 1.2f))
 		return L"[E] 훈련용 펄스 소총 회수";
@@ -2519,7 +2480,7 @@ std::wstring Game::InteractionText() const
 	if (m_CurrentShip == 0 && IsNear(CockpitPosition, 1.25f))
 	{
 		if (!m_CoreRecovered)
-			return L"[E] 노크티스 항법 제어 장치 - 항법 코어 필요";
+			return L"[E] 노크티스 전력 제어소 - 항법 코어 필요";
 		if (m_Quest == ActivateNoctisSystems)
 			return L"[E] 노크티스 시스템 복구";
 	}
@@ -2539,10 +2500,8 @@ std::wstring Game::InteractionText() const
 		if (!npc.dead && IsNear(npc.position, 1.25f))
 			return npc.dialogueId == 0 ? L"[E] 통신장교 서윤과 대화" : L"[E] 정비사 라울과 대화";
 	}
-	if (m_Quest == InspectTerminal && IsNear(TerminalPosition, 1.15f))
-		return L"[E] 단말기 조사";
-	if (m_Quest == CollectTutorialWeapon && IsNear(TutorialWeaponPosition, 1.2f))
-		return L"[E] 펄스 카빈 획득";
+	if (m_CurrentShip == 0 && IsNear(TerminalPosition, 1.15f))
+		return m_NoctisSystemsOnline ? L"[E] 의료 장치 사용" : L"[E] 의료 장치 확인";
 	for (int recordIndex = 0; recordIndex < 3; ++recordIndex)
 		if (m_CurrentShip == 0 && IsNear(TutorialRecordPositions[recordIndex], 1.05f))
 			return m_TutorialRecordsRead[recordIndex] ? L"[E] 기록 다시 읽기" : L"[E] 함선 기록 읽기";
@@ -2615,11 +2574,61 @@ void Game::RenderInterior()
 			if (std::fabs(p.x) > width * 0.5f + TileWidth ||
 				std::fabs(p.y) > height * 0.5f + TileHeight)
 				continue;
-			m_Renderer->DrawDiamond(
-				p.x, p.y, TileWidth, TileHeight, 0.12f, 0.20f, 0.13f, 1.0f);
+			const bool landingPad = std::fabs(x + 28.0f) <= 4.0f &&
+				std::fabs(y + 28.0f) <= 4.0f;
+			const bool forestPath = x >= -25 && x <= -20 && y >= -29 && y <= -14;
+			const bool city = IsNoctisUrban(static_cast<float>(x), static_cast<float>(y));
+			const float shade = static_cast<float>((x * x + y * y) % 5) * 0.006f;
+			m_Renderer->DrawDiamond(p.x, p.y, TileWidth, TileHeight,
+				(landingPad ? 0.25f : forestPath ? 0.23f : city ? 0.17f : 0.08f) + shade,
+				(landingPad ? 0.28f : forestPath ? 0.19f : city ? 0.18f : 0.23f) + shade,
+				landingPad ? 0.29f : forestPath ? 0.11f : city ? 0.21f : 0.10f, 1.0f);
 		}
 	}
 
+	for (const NoctisBuilding& building : NoctisBuildings)
+	{
+		const WorldPoint center = building.center;
+		CreateSceneActor("NoctisBuilding", center.x, center.y, 0.0f, 1,
+			center.x + center.y + building.halfWidth + building.halfHeight,
+			[this, building](const ActorTransform& transform)
+			{
+				const float left = transform.x - building.halfWidth;
+				const float right = transform.x + building.halfWidth;
+				const float top = transform.y - building.halfHeight;
+				const float bottom = transform.y + building.halfHeight;
+				const float height = 62.0f;
+				const ScreenPoint a = WorldToScreen(left, top, height);
+				const ScreenPoint b = WorldToScreen(right, top, height);
+				const ScreenPoint c = WorldToScreen(right, bottom, height);
+				const ScreenPoint d = WorldToScreen(left, bottom, height);
+				m_Renderer->DrawQuad(b, c, WorldToScreen(right, bottom),
+					WorldToScreen(right, top), 0.18f, 0.20f, 0.22f, 1.0f);
+				m_Renderer->DrawQuad(c, d, WorldToScreen(left, bottom),
+					WorldToScreen(right, bottom), 0.12f, 0.14f, 0.17f, 1.0f);
+				m_Renderer->DrawQuad(a, b, c, d, 0.24f, 0.27f, 0.29f, 1.0f);
+			});
+	}
+	for (int y = -32; y <= 20; y += 4)
+	{
+		for (int x = -32; x <= 20; x += 4)
+		{
+			if (IsNoctisUrban(static_cast<float>(x), static_cast<float>(y)) ||
+				((x <= -24 && y <= -24) || (x >= -24 && x <= -20 && y <= -14)))
+				continue;
+			CreateSceneActor("NoctisTree", static_cast<float>(x), static_cast<float>(y),
+				0.0f, 1, static_cast<float>(x + y),
+				[this](const ActorTransform& transform)
+				{
+					const ScreenPoint tree = WorldToScreen(transform.x, transform.y);
+					m_Renderer->DrawSoftShadow(tree.x, tree.y, 43.0f, 16.0f, 0.62f);
+					m_Renderer->DrawRect(tree.x, tree.y + 14.0f,
+						8.0f, 30.0f, 0.24f, 0.15f, 0.09f, 1.0f);
+					m_Renderer->DrawDiamond(tree.x, tree.y + 43.0f,
+						56.0f, 63.0f, 0.10f, 0.30f, 0.13f, 1.0f);
+				});
+		}
+	}
 	CreateInteriorPropActors(m_TutorialInteriorProps);
 	CreatePersonalShipInteriorActors(TutorialPersonalShipDockPosition);
 	CreateSceneActor("Player",
@@ -2731,28 +2740,6 @@ void Game::RenderInterior()
 					m_TotalTime * 0.35f);
 			});
 
-		if (m_Quest == CollectTutorialWeapon)
-		{
-			CreateSceneActor("TutorialWeaponPickup",
-				TutorialWeaponPosition.x,
-				TutorialWeaponPosition.y,
-				11.0f,
-				1,
-				TutorialWeaponPosition.x + TutorialWeaponPosition.y,
-				[this](const ActorTransform& transform)
-				{
-					const ScreenPoint weapon =
-						WorldToScreen(transform.x, transform.y, transform.height);
-					m_Renderer->DrawSoftShadow(
-						weapon.x, weapon.y - 10.0f, 60.0f, 16.0f, 0.65f);
-					m_ModelLibrary.DrawMesh(m_Renderer,
-						"pulse_rifle_mesh",
-						weapon.x,
-						weapon.y,
-						38.0f * (1.0f + std::sin(m_TotalTime * 4.0f) * 0.08f));
-				});
-		}
-
 		for (int recordIndex = 0; recordIndex < 3; ++recordIndex)
 		{
 			const WorldPoint recordPosition = TutorialRecordPositions[recordIndex];
@@ -2843,7 +2830,7 @@ void Game::RenderInterior()
 			DrawFlightControlConsole(cockpit.x, cockpit.y, m_NoctisSystemsOnline, false);
 			m_Renderer->DrawString(cockpit.x - 75.0f,
 				cockpit.y + 92.0f,
-				L"노크티스 항법 제어 장치",
+				L"노크티스 전력 제어소",
 				m_NoctisSystemsOnline ? 0.28f : 0.70f,
 				m_NoctisSystemsOnline ? 0.88f : 0.36f,
 				m_NoctisSystemsOnline ? 0.92f : 0.34f,
@@ -3013,9 +3000,7 @@ void Game::DrawCharacter(const WorldPoint& point,
 	float facingAngle = directionLength > 0.001f
 		? std::atan2(facingDirection.y, facingDirection.x) + ModelForwardAxisCorrection
 		: ModelForwardAxisCorrection;
-	const bool hasWeapon = !enemy && (m_Mode == FirstLevel
-		? m_LevelWeaponCollected
-		: m_Quest != InspectTerminal && m_Quest != CollectTutorialWeapon);
+	const bool hasWeapon = !enemy && (m_Mode != FirstLevel || m_LevelWeaponCollected);
 	float aimScreenX = 1.0f;
 	float aimScreenY = 0.0f;
 	float aimAngle = 0.0f;
@@ -4052,7 +4037,6 @@ void Game::RenderInterface()
 			1.0f);
 		m_Renderer->DrawString(
 			-width * 0.5f + 24.0f, -height * 0.5f + 25.0f, health.str(), 0.72f, 0.86f, 0.88f, 1.0f);
-		if (m_Quest != InspectTerminal)
 		{
 			std::wostringstream weapon;
 			if (m_Mode == FirstLevel)
@@ -4164,7 +4148,7 @@ void Game::RenderInterface()
 			-width * 0.5f + 22.0f, -height * 0.5f + 25.0f, ship.str(), 0.58f, 0.82f, 0.92f, 1.0f);
 		m_Renderer->DrawString(-width * 0.5f + 22.0f,
 			-height * 0.5f + 60.0f,
-			L"방향키 회전/추진 | 왼쪽 Shift 독립 부스터 | 목적지 근처 E 도킹",
+			L"방향키 회전/추진 | 왼쪽 Shift 독립 부스터 | 목적지 근처 E 착륙",
 			0.54f,
 			0.72f,
 			0.80f,
@@ -4328,142 +4312,46 @@ void Game::RenderInterface()
 
 void Game::RenderGameplayMinimap()
 {
-	const int screenWidth = m_Renderer->Width();
-	const int screenHeight = m_Renderer->Height();
-	const float centerX = screenWidth * 0.5f - 145.0f;
-	const float centerY = screenHeight * 0.5f - 124.0f;
-	const float panelWidth = 258.0f;
-	const float panelHeight = 190.0f;
-	const float mapHalfWidth = 111.0f;
-	const float mapHalfHeight = 72.0f;
-	const float worldHalfSize = m_Mode == FirstLevel ? m_FirstLevelSize * 0.5f : 34.0f;
-
+	const float centerX = m_Renderer->Width() * 0.5f - 145.0f;
+	const float centerY = m_Renderer->Height() * 0.5f - 124.0f;
+	const int radius = 14;
+	const float scaleX = 4.0f;
+	const float scaleY = 2.5f;
+	const bool erebus = m_Mode == FirstLevel;
 	m_Renderer->DrawDiamond(
-		centerX, centerY, panelWidth + 8.0f, panelHeight + 8.0f, 0.10f, 0.42f, 0.50f, 0.78f);
-	m_Renderer->DrawDiamond(
-		centerX, centerY, panelWidth, panelHeight, 0.012f, 0.028f, 0.040f, 0.95f);
-	m_Renderer->DrawString(centerX - 118.0f,
-		centerY + 91.0f,
-		m_Mode == FirstLevel ? L"에레보스 전술 지도" : L"노크티스 전술 지도",
-		0.52f,
-		0.88f,
-		0.94f,
-		1.0f);
+		centerX, centerY, 258.0f, 190.0f, 0.025f, 0.061f, 0.075f, 0.96f);
+	m_Renderer->DrawString(centerX - 116.0f, centerY + 92.0f,
+		erebus ? L"에레보스 · 주변 지형" : L"노크티스 · 주변 지형",
+		0.52f, 0.88f, 0.94f, 1.0f);
 
-	auto project = [centerX, centerY, mapHalfWidth, mapHalfHeight, worldHalfSize](
-		const WorldPoint& point)
+	const int centerTileX = static_cast<int>(std::floor(m_Player.x + 0.5f));
+	const int centerTileY = static_cast<int>(std::floor(m_Player.y + 0.5f));
+	for (int y = centerTileY - radius; y <= centerTileY + radius; ++y)
 	{
-		const float isoX = point.x - point.y;
-		const float isoY = -(point.x + point.y) * 0.5f;
-		return ScreenPoint{centerX + isoX / (worldHalfSize * 2.0f) * mapHalfWidth,
-			centerY + isoY / worldHalfSize * mapHalfHeight};
-	};
-	auto drawMarker = [this, &project](
-		const WorldPoint& point, float size, float red, float green, float blue, float alpha)
-	{
-		const ScreenPoint marker = project(point);
-		m_Renderer->DrawDiamond(marker.x, marker.y, size, size * 0.68f, red, green, blue, alpha);
-	};
-
-	const std::vector<MapVisualTile>& terrain =
-		m_Mode == FirstLevel ? m_FirstLevelMinimapTiles : m_TutorialMinimapTiles;
-	const float terrainWidth = m_Mode == FirstLevel ? 4.5f : 10.0f;
-	const float terrainHeight = m_Mode == FirstLevel ? 3.0f : 5.0f;
-	for (size_t index = 0; index < terrain.size(); ++index)
-	{
-		const MapVisualTile& tile = terrain[index];
-		const ScreenPoint position = project(tile.position);
-		m_Renderer->DrawDiamond(position.x,
-			position.y,
-			terrainWidth,
-			terrainHeight,
-			tile.type == 2 ? 0.13f : 0.08f,
-			tile.type == 2 ? 0.30f : 0.22f,
-			tile.type == 2 ? 0.36f : 0.28f,
-			0.92f);
-	}
-
-	const std::vector<LevelSurvivor>& survivors =
-		m_Mode == FirstLevel ? m_LevelSurvivors : m_TutorialSurvivors;
-	for (size_t index = 0; index < survivors.size(); ++index)
-	{
-		const LevelSurvivor& survivor = survivors[index];
-		if (survivor.health <= 0.0f)
-			drawMarker(survivor.position, 6.0f, 0.34f, 0.38f, 0.40f, 0.88f);
-		else if (survivor.confused)
-			drawMarker(survivor.position, 7.0f, 1.0f, 0.48f, 0.18f, 1.0f);
-		else
-			drawMarker(survivor.position, 6.5f, 0.34f, 0.90f, 0.58f, 1.0f);
-	}
-	if (m_Mode == OnFoot)
-	{
-		for (size_t index = 0; index < m_NeutralNpcs.size(); ++index)
+		for (int x = centerTileX - radius; x <= centerTileX + radius; ++x)
 		{
-			const NeutralNpc& npc = m_NeutralNpcs[index];
-			drawMarker(npc.position,
-				6.0f,
-				0.34f,
-				npc.dead ? 0.38f : 0.90f,
-				npc.dead ? 0.40f : 0.58f,
-				0.90f);
+			const float dx = static_cast<float>(x) - m_Player.x;
+			const float dy = static_cast<float>(y) - m_Player.y;
+			if (dx * dx + dy * dy > radius * radius)
+				continue;
+			const bool walkable = erebus ? IsFirstLevelWalkable(x, y) : IsTutorialFloor(x, y);
+			if (!walkable)
+				continue;
+
+			bool buildingTile = false;
+			if (!erebus)
+			{
+				for (const NoctisBuilding& building : NoctisBuildings)
+					if (std::fabs(x - building.center.x) <= building.halfWidth &&
+						std::fabs(y - building.center.y) <= building.halfHeight)
+						buildingTile = true;
+			}
+			const bool urban = erebus || IsNoctisUrban(x, y);
+			m_Renderer->DrawDiamond(centerX + (dx - dy) * scaleX,
+				centerY - (dx + dy) * scaleY, scaleX * 2.0f, scaleY * 2.0f,
+				buildingTile ? 0.55f : 0.14f, buildingTile ? 0.57f : 0.31f,
+				buildingTile ? 0.62f : urban ? 0.37f : 0.18f, 1.0f);
 		}
 	}
-
-	for (size_t index = 0; index < m_Enemies.size(); ++index)
-	{
-		const Enemy& enemy = m_Enemies[index];
-		if (enemy.active && enemy.health > 0)
-			drawMarker(enemy.position, 7.5f, 0.78f, 0.28f, 1.0f, 1.0f);
-	}
-
-	if (m_Mode == OnFoot)
-	{
-		for (size_t index = 0; index < 3; ++index)
-			drawMarker(TutorialRecordPositions[index],
-				6.0f,
-				m_TutorialRecordsRead[index] ? 0.38f : 1.0f,
-				m_TutorialRecordsRead[index] ? 0.42f : 0.78f,
-				0.18f,
-				0.95f);
-		if (m_Quest == InspectTerminal)
-			drawMarker(TerminalPosition, 8.0f, 0.20f, 0.72f, 0.92f, 1.0f);
-		if (m_Quest == CollectTutorialWeapon)
-			drawMarker(TutorialWeaponPosition, 8.0f, 1.0f, 0.78f, 0.18f, 1.0f);
-		if (!m_CoreRecovered)
-			drawMarker(CorePosition, 9.0f, 1.0f, 0.36f, 0.18f, 1.0f);
-		if (m_CoreRecovered && !m_SignalChecked)
-			drawMarker(SignalPosition, 8.0f, 0.86f, 0.34f, 0.94f, 1.0f);
-		if (m_Quest == ActivateNoctisSystems)
-			drawMarker(CockpitPosition, 9.0f, 0.20f, 0.82f, 0.94f, 1.0f);
-		drawMarker(TutorialPersonalShipDockPosition, 9.0f, 0.22f, 0.76f, 1.0f, 1.0f);
-	}
-	else
-	{
-		drawMarker(FirstLevelPersonalShipDockPosition, 9.0f, 0.22f, 0.76f, 1.0f, 1.0f);
-		for (size_t index = 0; index < m_StoryDocuments.size(); ++index)
-			drawMarker(m_StoryDocuments[index].position,
-				6.0f,
-				m_StoryDocuments[index].read ? 0.38f : 1.0f,
-				m_StoryDocuments[index].read ? 0.42f : 0.78f,
-				0.18f,
-				0.95f);
-		for (size_t index = 0; index < m_MagazinePickups.size(); ++index)
-			if (!m_MagazinePickups[index].collected)
-				drawMarker(m_MagazinePickups[index].position, 6.5f, 0.20f, 0.76f, 0.94f, 1.0f);
-		for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
-			if (!m_LevelEngineActive[engineIndex])
-				drawMarker(m_LevelEnginePositions[engineIndex], 8.0f, 1.0f, 0.58f, 0.16f, 1.0f);
-		drawMarker(m_LevelControlPosition, 9.0f, 0.22f, 0.84f, 0.94f, 1.0f);
-		if (!m_LevelWeaponCollected)
-			drawMarker(FirstLevelWeaponPosition, 8.0f, 1.0f, 0.78f, 0.18f, 1.0f);
-	}
-
-	drawMarker(m_Player, 10.0f, 0.22f, 0.92f, 1.0f, 1.0f);
-	m_Renderer->DrawString(centerX - 118.0f,
-		centerY - 97.0f,
-		L"청록:플레이어  녹색:NPC  보라:공허종  노랑:목표",
-		0.58f,
-		0.70f,
-		0.76f,
-		0.90f);
+	m_Renderer->DrawDiamond(centerX, centerY, 10.0f, 7.0f, 0.22f, 0.92f, 1.0f, 1.0f);
 }
