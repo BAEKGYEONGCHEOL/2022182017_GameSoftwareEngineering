@@ -78,7 +78,6 @@ class ModelLibrary
   private:
 	struct CachedMeshProjection
 	{
-		std::string meshName;
 		float scale;
 		float rotation;
 		float screenRotation;
@@ -102,6 +101,5 @@ class ModelLibrary
 	std::unordered_map<std::string, std::vector<ModelPrimitive>> m_Models;
 	std::unordered_map<std::string, std::vector<MeshTriangle>> m_Meshes;
 	std::unordered_map<std::string, MeshBounds> m_MeshBounds;
-	mutable std::vector<CachedMeshProjection> m_StaticMeshCache;
-	mutable std::vector<ColoredTriangle> m_DynamicMeshScratch;
+	mutable std::unordered_map<std::string, std::vector<CachedMeshProjection>> m_StaticMeshCache;
 };

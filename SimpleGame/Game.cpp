@@ -806,6 +806,15 @@ void Game::MouseButton(int button, int state)
 
 void Game::PrecacheGameplayMeshes()
 {
+	for (const NoctisTreePlacement& tree : NoctisTrees)
+		m_ModelLibrary.PrecacheMesh(tree.mesh, tree.scale, tree.yaw);
+	for (const NoctisBuilding& building : NoctisBuildings)
+	{
+		const float yaw = building.center.x == NoctisRelayCenter.x &&
+			building.center.y == NoctisRelayCenter.y ? Pi : 0.0f;
+		m_ModelLibrary.PrecacheMesh(building.unpoweredMesh, NoctisBuildingScale, yaw);
+		m_ModelLibrary.PrecacheMesh(building.poweredMesh, NoctisBuildingScale, yaw);
+	}
 	const float directionStep = Pi / 8.0f;
 	for (int directionIndex = -8; directionIndex <= 12; ++directionIndex)
 	{

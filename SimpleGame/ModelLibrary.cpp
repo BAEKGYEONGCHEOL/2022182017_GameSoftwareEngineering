@@ -13,8 +13,6 @@ bool ModelLibrary::Load()
 	m_Meshes.clear();
 	m_MeshBounds.clear();
 	m_StaticMeshCache.clear();
-	m_DynamicMeshScratch.clear();
-	m_StaticMeshCache.reserve(128);
 
 	const char* paths[] = {
 		"./Data/Models.txt",
@@ -61,43 +59,44 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	if (mesh == m_Meshes.end())
 		return;
 
-	const bool flattenedCorpse = heightScale < 0.5f;
-	const bool fixedLevelCorpse = meshName == "humanoid_soldier_prone";
 	const bool planetaryMesh =
 		meshName.compare(0, 5, "CITY_") == 0 || meshName.compare(0, 5, "TREE_") == 0;
-	const bool sharedCharacterPose =
-		(meshName == "humanoid_soldier" || meshName == "humanoid_armed_body" ||
-			meshName == "void_quadruped") &&
-		screenRotation == 0.0f && heightScale == 1.0f && localRotation == 0.0f;
-	const bool cacheReplacementProjection =
-		meshName.compare(0, 12, "replacement_") == 0 &&
-		((screenRotation == 0.0f && localRotation == 0.0f) ||
-			meshName == "replacement_weapon_arms");
-	bool cacheStaticProjection =
-		meshName.compare(0, 5, "ship_") == 0 ||
-		planetaryMesh ||
-		cacheReplacementProjection || flattenedCorpse || fixedLevelCorpse ||
-		sharedCharacterPose;
-	if (cacheStaticProjection)
+	auto& projections = m_StaticMeshCache[meshName];
+	for (auto cached = projections.begin(); cached != projections.end(); ++cached)
 	{
-		for (size_t cacheIndex = 0; cacheIndex < m_StaticMeshCache.size(); ++cacheIndex)
+		if (cached->scale == scale && cached->rotation == rotation &&
+			cached->screenRotation == screenRotation && cached->heightScale == heightScale &&
+			cached->localRotation == localRotation && cached->localPivotX == localPivotX &&
+			cached->localPivotY == localPivotY &&
+			cached->rotateAroundVisualCenter == rotateAroundVisualCenter &&
+			cached->uprightNose == uprightNose)
 		{
-			const CachedMeshProjection& cached = m_StaticMeshCache[cacheIndex];
-			if (cached.meshName == meshName && cached.scale == scale &&
-				cached.rotation == rotation && cached.screenRotation == screenRotation &&
-				cached.heightScale == heightScale && cached.localRotation == localRotation &&
-				cached.localPivotX == localPivotX && cached.localPivotY == localPivotY &&
-				cached.rotateAroundVisualCenter == rotateAroundVisualCenter &&
-				cached.uprightNose == uprightNose)
-			{
-				if (renderer != NULL)
-					renderer->DrawTriangles(cached.triangles, x, y, silhouetteColor);
-				return;
-			}
+			if (renderer != nullptr)
+				renderer->DrawTriangles(cached->triangles, x, y, silhouetteColor);
+			std::rotate(cached, cached + 1, projections.end());
+			return;
 		}
 	}
-	if (m_StaticMeshCache.size() >= 256)
-		cacheStaticProjection = false;
+	// Bound animated poses per mesh so they cannot evict scenery projections.
+	const size_t poseLimit = planetaryMesh ? 32 : 16;
+	if (projections.size() >= poseLimit)
+	{
+		std::rotate(projections.begin(), projections.begin() + 1, projections.end());
+	}
+	else
+	{
+		projections.emplace_back();
+	}
+	CachedMeshProjection& cached = projections.back();
+	cached.scale = scale;
+	cached.rotation = rotation;
+	cached.screenRotation = screenRotation;
+	cached.heightScale = heightScale;
+	cached.localRotation = localRotation;
+	cached.localPivotX = localPivotX;
+	cached.localPivotY = localPivotY;
+	cached.rotateAroundVisualCenter = rotateAroundVisualCenter;
+	cached.uprightNose = uprightNose;
 
 	const float cosine = std::cos(rotation);
 	const float sine = std::sin(rotation);
@@ -106,27 +105,11 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	const float localCosine = std::cos(localRotation);
 	const float localSine = std::sin(localRotation);
 	const bool cullBackFaces = planetaryMesh || uprightNose || meshName == "ship_wall_clean";
-	std::vector<ColoredTriangle>* renderTriangles = &m_DynamicMeshScratch;
-	if (cacheStaticProjection)
-	{
-		CachedMeshProjection cached = {};
-		cached.meshName = meshName;
-		cached.scale = scale;
-		cached.rotation = rotation;
-		cached.screenRotation = screenRotation;
-		cached.heightScale = heightScale;
-		cached.localRotation = localRotation;
-		cached.localPivotX = localPivotX;
-		cached.localPivotY = localPivotY;
-		cached.rotateAroundVisualCenter = rotateAroundVisualCenter;
-		cached.uprightNose = uprightNose;
-		m_StaticMeshCache.push_back(cached);
-		renderTriangles = &m_StaticMeshCache.back().triangles;
-	}
+	auto* renderTriangles = &cached.triangles;
 	renderTriangles->clear();
 	renderTriangles->reserve(mesh->second.size());
-	const float baseX = cacheStaticProjection ? 0.0f : x;
-	const float baseY = cacheStaticProjection ? 0.0f : y;
+	const float baseX = 0.0f;
+	const float baseY = 0.0f;
 	const auto uprightBounds = m_MeshBounds.find(meshName);
 	const float uprightBase = uprightNose && uprightBounds != m_MeshBounds.end()
 		? uprightBounds->second.halfHeight : 0.0f;
@@ -246,8 +229,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	if (renderer != NULL)
 	{
 		renderer->DrawTriangles(
-			*renderTriangles, cacheStaticProjection ? x : 0.0f, cacheStaticProjection ? y : 0.0f,
-			silhouetteColor);
+			*renderTriangles, x, y, silhouetteColor);
 	}
 }
 

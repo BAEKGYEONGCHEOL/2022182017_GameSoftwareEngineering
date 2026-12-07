@@ -14,6 +14,8 @@
 
 ## Libraries
 
+The runtime shares mesh projections across instances with the same model and render pose. Noctis trees and both power states of city buildings are prewarmed at load time. Other meshes enter the cache on first use. Animated poses use a bounded per-mesh cache.
+
 Intact power relay stacks start at the roof slab and use short vertical segments to reduce occlusion artifacts in the isometric runtime renderer.
 
 Window geometry is part of each building mesh. Unpowered and collapsed variants use non-emissive dark glass.
