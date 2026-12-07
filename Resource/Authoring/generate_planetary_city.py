@@ -15,8 +15,6 @@ PALETTE = (
     ('DarkGlass', (.023, .033, .044), 0),
     ('CyanGlass', (.045, .64, .85), 2),
     ('AmberGlass', (.96, .45, .10), 2),
-    ('FireOrange', (1, .16, .015), 3),
-    ('FireYellow', (1, .63, .06), 4),
     ('Soot', (.039, .035, .033), 0),
 )
 FAMILIES = ('TerraceHousing', 'RoundClinic', 'SkybridgeOffices', 'PowerPlant', 'CommsTower')
@@ -104,7 +102,7 @@ def story(g, family, floor, ruined):
 
 
 def building(family, state):
-    g, fire = Geometry(), Geometry()
+    g = Geometry()
     ruined = state == 'Collapsed'
     floors = (6, 5, 6, 3, 7)[family]
     g.box(0,0,0,5.5,4.3,.28,1)
@@ -146,15 +144,8 @@ def building(family, state):
         fire_x = (1.25, .95, 1.27, .96, .38)[family]
         fire_y = (-1.42,-1.58,-1.39,-1.56,-.79)[family]
         z = (2.6, 2.5, 3.44, 1.64, 3.55)[family]
-        fire.box(fire_x,fire_y-.10,z-.13,.8,.10,.52,8)
-        for i in range(5):
-            x = fire_x + (i-2)*.17
-            h = .46 + (2-abs(i-2))*.24
-            fire.loft(x,fire_y-.23,[(z,.13,.16,0,0),(z+h*.38,.195,.19,.04,0),
-                                    (z+h,.009,.009,.22,.08)],6,5)
-            fire.loft(x,fire_y-.36,[(z,.087,.08,0,0),(z+h*.24,.105,.08,0,0),
-                                    (z+h*.59,.004,.004,.09,0)],7,5)
-    return g, fire
+        g.box(fire_x,fire_y-.10,z-.13,.8,.10,.52,6)
+    return g
 
 
 def main():
@@ -178,17 +169,15 @@ def main():
             asset = bpy.data.collections.new(name)
             asset.asset_mark()
             asset.asset_data.description = f'{family}, {state}. Ground pivot, front -Y.'
-            g, fire = building(i,state)
+            g = building(i,state)
             if state == 'Unpowered':
-                powered, _ = building(i, 'Lit')
+                powered = building(i, 'Lit')
                 assert g.vertices == powered.vertices and g.faces == powered.faces
                 g.slots = [3 if slot in (4, 5) else slot for slot in g.slots]
             model = g.create(name+'_Structure',asset,materials)
             if state in ('Collapsed', 'Unpowered'):
                 used = {p.material_index for p in model.data.polygons}
                 assert not any(PALETTE[slot][2] for slot in used)
-            if fire.faces:
-                fire.create(name+'_Fire',asset,materials)
             instance = bpy.data.objects.new(name,None)
             instance.instance_type = 'COLLECTION'
             instance.instance_collection = asset
