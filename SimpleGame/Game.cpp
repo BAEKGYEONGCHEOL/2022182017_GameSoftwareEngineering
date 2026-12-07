@@ -74,9 +74,10 @@ bool IsNoctisUrban(float x, float y)
 	return x >= -19.0f && y >= -17.0f;
 }
 
-const WorldPoint TerminalPosition = {-16.0f, -12.0f};
+// Keep the small interactables on open streets outside the building sight lines.
+const WorldPoint TerminalPosition = {-17.0f, 12.0f};
 const WorldPoint TutorialRecordPositions[] = {
-	{10.0f, -13.0f}, {-11.0f, 12.0f}, {12.0f, 10.0f}};
+	{19.0f, -13.0f}, {-11.0f, 12.0f}, {14.0f, 11.0f}};
 const WorldPoint SignalPosition = {-12.0f, 16.0f};
 const WorldPoint CorePosition = {16.0f, 15.0f};
 const WorldPoint TutorialPersonalShipDockPosition = {-28.0f, -28.0f};
