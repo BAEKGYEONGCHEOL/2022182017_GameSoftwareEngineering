@@ -162,8 +162,20 @@ def building(family, state):
     if family == 3:
         for x in (-.64,.64):
             top = roof + (1.6 if ruined else 2.35)
-            g.loft(x,.68,[(roof-.9,.26,.26,0,0),(top-.15,.19,.19,0,0),
-                          (top,.22,.22,0,0)],1,10, (0,.22 if ruined else 0,0))
+            if ruined:
+                levels = [(roof-.9,.26,.26,0,0), (top-.15,.19,.19,0,0),
+                          (top,.22,.22,0,0)]
+            else:
+                # Align the stack with the top slab and keep each side triangle
+                # short enough for the runtime's centroid depth sort.
+                base = roof - .035
+                shoulder = top - .15
+                levels = [
+                    (base + (shoulder-base)*i/8, .26-.07*i/8, .26-.07*i/8, 0, 0)
+                    for i in range(9)
+                ]
+                levels.append((top,.22,.22,0,0))
+            g.loft(x,.68,levels,1,10,(0,.22 if ruined else 0,0))
             if not ruined:
                 g.loft(x,.68,[(top-.30,.205,.205,0,0),(top-.20,.205,.205,0,0)],5,10)
     elif not ruined:

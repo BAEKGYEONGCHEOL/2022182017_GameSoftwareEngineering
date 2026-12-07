@@ -611,6 +611,43 @@ void Game::Reset()
 		{{10.0f, 13.0f}, 104, false, SurvivorMechanic, 3, 0.55f, 0.0f, 0.0f, {10.0f, 13.0f}, false, false, {1.0f, 0.0f}, -1});
 	m_TutorialSurvivors.push_back(
 		{{13.5f, 17.0f}, 105, false, SurvivorGuard, 3, 0.82f, 0.0f, 1.2f, {13.5f, 17.0f}, false, false, {1.0f, 0.0f}, -1});
+	std::vector<WorldPoint> reserved = {m_Player, TerminalPosition, SignalPosition,
+		CorePosition, NoctisRelayEntrance, TutorialPersonalShipCockpitPosition};
+	for (const WorldPoint& record : TutorialRecordPositions)
+		reserved.push_back(record);
+	auto placeOnStreet = [this, &reserved](WorldPoint origin)
+	{
+		for (int ring = 0; ring <= 56; ++ring)
+		{
+			for (int dy = -ring; dy <= ring; ++dy)
+			{
+				for (int dx = -ring; dx <= ring; ++dx)
+				{
+					if (std::max(std::abs(dx), std::abs(dy)) != ring)
+						continue;
+					const WorldPoint candidate = {origin.x + dx, origin.y + dy};
+					if (!CanMoveTo(candidate.x, candidate.y, 0.85f))
+						continue;
+					const bool overlaps = std::any_of(reserved.begin(), reserved.end(),
+						[&candidate](const WorldPoint& point) {
+							return Length(candidate.x - point.x, candidate.y - point.y) < 2.0f;
+						});
+					if (overlaps)
+						continue;
+					reserved.push_back(candidate);
+					return candidate;
+				}
+			}
+		}
+		reserved.push_back(origin);
+		return origin;
+	};
+	for (NeutralNpc& npc : m_NeutralNpcs)
+		npc.position = placeOnStreet(npc.position);
+	for (LevelSurvivor& npc : m_TutorialSurvivors)
+		npc.homePosition = npc.position = placeOnStreet(npc.position);
+	for (Enemy& enemy : m_Enemies)
+		enemy.homePosition = enemy.position = placeOnStreet(enemy.position);
 	AssignSurvivorSquads(m_TutorialSurvivors);
 
 	m_Asteroids.clear();
@@ -1149,26 +1186,25 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 				survivor.aimDirection = {deltaX / distance, deltaY / distance};
 				const float nextX = survivor.position.x + deltaX / distance * speed * deltaSeconds;
 				const float nextY = survivor.position.y + deltaY / distance * speed * deltaSeconds;
-				bool separatedX = true;
-				bool separatedY = true;
-				for (size_t otherIndex = 0; otherIndex < survivors.size(); ++otherIndex)
+				auto canStep = [&](float x, float y)
 				{
-					if (otherIndex == survivorIndex || survivors[otherIndex].health <= 0)
-						continue;
-					separatedX = separatedX && Length(nextX - survivors[otherIndex].position.x,
-						survivor.position.y - survivors[otherIndex].position.y) >= 0.72f;
-					separatedY = separatedY && Length(survivor.position.x - survivors[otherIndex].position.x,
-						nextY - survivors[otherIndex].position.y) >= 0.72f;
-				}
-				const bool canMoveX = separatedX && (m_Mode == FirstLevel
-					? IsFirstLevelAreaWalkable(nextX, survivor.position.y, 0.28f)
-					: CanMoveTo(nextX, survivor.position.y, 0.28f));
-				const bool canMoveY = separatedY && (m_Mode == FirstLevel
-					? IsFirstLevelAreaWalkable(survivor.position.x, nextY, 0.28f)
-					: CanMoveTo(survivor.position.x, nextY, 0.28f));
-				if (canMoveX)
+					for (size_t otherIndex = 0; otherIndex < survivors.size(); ++otherIndex)
+					{
+						if (otherIndex == survivorIndex || survivors[otherIndex].health <= 0)
+							continue;
+						const WorldPoint& other = survivors[otherIndex].position;
+						const float nextDistance = Length(x - other.x, y - other.y);
+						const float currentDistance =
+							Length(survivor.position.x - other.x, survivor.position.y - other.y);
+						if (nextDistance < 0.72f && nextDistance <= currentDistance)
+							return false;
+					}
+					return m_Mode == FirstLevel ? IsFirstLevelAreaWalkable(x, y, 0.28f)
+												: CanMoveTo(x, y, 0.28f);
+				};
+				if (canStep(nextX, survivor.position.y))
 					survivor.position.x = nextX;
-				if (canMoveY)
+				if (canStep(survivor.position.x, nextY))
 					survivor.position.y = nextY;
 			}
 		}
