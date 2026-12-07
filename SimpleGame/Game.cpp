@@ -34,14 +34,13 @@ struct NoctisBuilding
 	float halfHeight;
 };
 
-const float NoctisBuildingSizeMultiplier = 4.0f;
-const float NoctisBuildingScale = 20.0f * NoctisBuildingSizeMultiplier;
+const float NoctisBuildingScale = 20.0f;
 const NoctisBuilding NoctisBuildings[] = {
-	{{-8.0f, -9.0f}, "CITY_01_TerraceHousing_Unpowered", "CITY_01_TerraceHousing_Lit", 2.0f, 3.0f},
-	{{-25.0f, -10.0f}, "CITY_02_RoundClinic_Unpowered", "CITY_02_RoundClinic_Lit", 2.0f, 2.0f},
+	{{-8.0f, -5.0f}, "CITY_01_TerraceHousing_Unpowered", "CITY_01_TerraceHousing_Lit", 2.0f, 3.0f},
+	{{-18.0f, -10.0f}, "CITY_02_RoundClinic_Unpowered", "CITY_02_RoundClinic_Lit", 2.0f, 2.0f},
 	{{-7.0f, 5.0f}, "CITY_03_SkybridgeOffices_Unpowered", "CITY_03_SkybridgeOffices_Lit", 2.0f, 2.0f},
-	{{-26.0f, 16.0f}, "CITY_04_PowerPlant_Unpowered", "CITY_04_PowerPlant_Lit", 2.0f, 2.0f},
-	{{15.0f, -4.0f}, "CITY_05_CommsTower_Unpowered", "CITY_05_CommsTower_Lit", 2.0f, 3.0f}
+	{{-15.0f, 19.0f}, "CITY_04_PowerPlant_Unpowered", "CITY_04_PowerPlant_Lit", 2.0f, 2.0f},
+	{{16.0f, -4.0f}, "CITY_05_CommsTower_Unpowered", "CITY_05_CommsTower_Lit", 2.0f, 3.0f}
 };
 
 struct NoctisTreePlacement
@@ -1655,8 +1654,7 @@ bool Game::IsBlockedByInteriorFixture(
 		{
 			const Obstacle footprint = BuildMeshCollision(building.center.x, building.center.y,
 				m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh,
-				NoctisBuildingScale, 0.0f, building.halfWidth * NoctisBuildingSizeMultiplier,
-				building.halfHeight * NoctisBuildingSizeMultiplier);
+				NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
 			if (OverlapsObstacle(x, y, radius, footprint))
 				return true;
 		}
@@ -2631,11 +2629,10 @@ void Game::RenderInterior()
 		const WorldPoint center = building.center;
 		const char* mesh = m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh;
 		const Obstacle footprint = BuildMeshCollision(center.x, center.y, mesh,
-			NoctisBuildingScale, 0.0f, building.halfWidth * NoctisBuildingSizeMultiplier,
-			building.halfHeight * NoctisBuildingSizeMultiplier);
+			NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
 		CreateSceneActor("NoctisBuilding", center.x, center.y, 0.0f, 1,
 			center.x + center.y + footprint.halfWidth + footprint.halfHeight,
-			[this, footprint, mesh](const ActorTransform& transform)
+			[this, building, mesh](const ActorTransform& transform)
 			{
 				float halfWidth = 0.0f;
 				float halfHeight = 0.0f;
@@ -2649,11 +2646,11 @@ void Game::RenderInterior()
 				}
 
 				// Match the fallback footprint when the asset file is unavailable.
-				const float left = transform.x - footprint.halfWidth;
-				const float right = transform.x + footprint.halfWidth;
-				const float top = transform.y - footprint.halfHeight;
-				const float bottom = transform.y + footprint.halfHeight;
-				const float height = 62.0f * NoctisBuildingSizeMultiplier;
+				const float left = transform.x - building.halfWidth;
+				const float right = transform.x + building.halfWidth;
+				const float top = transform.y - building.halfHeight;
+				const float bottom = transform.y + building.halfHeight;
+				const float height = 62.0f;
 				const ScreenPoint a = WorldToScreen(left, top, height);
 				const ScreenPoint b = WorldToScreen(right, top, height);
 				const ScreenPoint c = WorldToScreen(right, bottom, height);
@@ -4390,8 +4387,7 @@ void Game::RenderGameplayMinimap()
 		for (const NoctisBuilding& building : NoctisBuildings)
 			footprints.push_back(BuildMeshCollision(building.center.x, building.center.y,
 				m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh,
-				NoctisBuildingScale, 0.0f, building.halfWidth * NoctisBuildingSizeMultiplier,
-				building.halfHeight * NoctisBuildingSizeMultiplier));
+				NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight));
 	}
 	else
 	{
