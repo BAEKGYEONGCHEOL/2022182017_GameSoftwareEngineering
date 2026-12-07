@@ -28,14 +28,19 @@ const float WallMeshScale = (TileWidth - 1.0f) * 0.25f;
 struct NoctisBuilding
 {
 	WorldPoint center;
+	const char* unpoweredMesh;
+	const char* poweredMesh;
 	float halfWidth;
 	float halfHeight;
 };
 
+const float NoctisBuildingScale = 20.0f;
 const NoctisBuilding NoctisBuildings[] = {
-	{{-8.0f, -5.0f}, 2.0f, 3.0f}, {{3.0f, -7.0f}, 3.0f, 2.0f},
-	{{-7.0f, 5.0f}, 2.0f, 2.0f}, {{3.0f, 5.0f}, 2.0f, 3.0f},
-	{{16.0f, -4.0f}, 2.0f, 3.0f}
+	{{-8.0f, -5.0f}, "CITY_01_TerraceHousing_Unpowered", "CITY_01_TerraceHousing_Lit", 2.0f, 3.0f},
+	{{-18.0f, -10.0f}, "CITY_02_RoundClinic_Unpowered", "CITY_02_RoundClinic_Lit", 2.0f, 2.0f},
+	{{-7.0f, 5.0f}, "CITY_03_SkybridgeOffices_Unpowered", "CITY_03_SkybridgeOffices_Lit", 2.0f, 2.0f},
+	{{-15.0f, 19.0f}, "CITY_04_PowerPlant_Unpowered", "CITY_04_PowerPlant_Lit", 2.0f, 2.0f},
+	{{16.0f, -4.0f}, "CITY_05_CommsTower_Unpowered", "CITY_05_CommsTower_Lit", 2.0f, 3.0f}
 };
 
 bool IsNoctisUrban(float x, float y)
@@ -1616,8 +1621,10 @@ bool Game::IsBlockedByInteriorFixture(
 	{
 		for (const NoctisBuilding& building : NoctisBuildings)
 		{
-			if (std::fabs(x - building.center.x) < building.halfWidth + radius &&
-				std::fabs(y - building.center.y) < building.halfHeight + radius)
+			const Obstacle footprint = BuildMeshCollision(building.center.x, building.center.y,
+				m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh,
+				NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
+			if (OverlapsObstacle(x, y, radius, footprint))
 				return true;
 		}
 		const Obstacle terminal = BuildMeshCollision(TerminalPosition.x,
@@ -2589,10 +2596,25 @@ void Game::RenderInterior()
 	for (const NoctisBuilding& building : NoctisBuildings)
 	{
 		const WorldPoint center = building.center;
+		const char* mesh = m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh;
+		const Obstacle footprint = BuildMeshCollision(center.x, center.y, mesh,
+			NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
 		CreateSceneActor("NoctisBuilding", center.x, center.y, 0.0f, 1,
-			center.x + center.y + building.halfWidth + building.halfHeight,
-			[this, building](const ActorTransform& transform)
+			center.x + center.y + footprint.halfWidth + footprint.halfHeight,
+			[this, building, mesh](const ActorTransform& transform)
 			{
+				float halfWidth = 0.0f;
+				float halfHeight = 0.0f;
+				if (m_ModelLibrary.GetMeshHalfExtents(mesh, 0.0f, halfWidth, halfHeight))
+				{
+					// Mesh loading normalizes the lowest vertex to Z=0.
+					const ScreenPoint ground = WorldToScreen(transform.x, transform.y);
+					m_ModelLibrary.DrawMesh(
+						m_Renderer, mesh, ground.x, ground.y, NoctisBuildingScale);
+					return;
+				}
+
+				// Match the fallback footprint when the asset file is unavailable.
 				const float left = transform.x - building.halfWidth;
 				const float right = transform.x + building.halfWidth;
 				const float top = transform.y - building.halfHeight;
@@ -4326,6 +4348,15 @@ void Game::RenderGameplayMinimap()
 
 	const int centerTileX = static_cast<int>(std::floor(m_Player.x + 0.5f));
 	const int centerTileY = static_cast<int>(std::floor(m_Player.y + 0.5f));
+	Obstacle footprints[sizeof(NoctisBuildings) / sizeof(NoctisBuildings[0])] = {};
+	size_t footprintCount = 0;
+	if (!erebus)
+	{
+		for (const NoctisBuilding& building : NoctisBuildings)
+			footprints[footprintCount++] = BuildMeshCollision(building.center.x, building.center.y,
+				m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh,
+				NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
+	}
 	for (int y = centerTileY - radius; y <= centerTileY + radius; ++y)
 	{
 		for (int x = centerTileX - radius; x <= centerTileX + radius; ++x)
@@ -4339,12 +4370,15 @@ void Game::RenderGameplayMinimap()
 				continue;
 
 			bool buildingTile = false;
-			if (!erebus)
+			for (size_t index = 0; index < footprintCount; ++index)
 			{
-				for (const NoctisBuilding& building : NoctisBuildings)
-					if (std::fabs(x - building.center.x) <= building.halfWidth &&
-						std::fabs(y - building.center.y) <= building.halfHeight)
-						buildingTile = true;
+				const Obstacle& footprint = footprints[index];
+				if (std::fabs(x - footprint.x) <= footprint.halfWidth &&
+					std::fabs(y - footprint.y) <= footprint.halfHeight)
+				{
+					buildingTile = true;
+					break;
+				}
 			}
 			const bool urban = erebus || IsNoctisUrban(x, y);
 			m_Renderer->DrawDiamond(centerX + (dx - dy) * scaleX,

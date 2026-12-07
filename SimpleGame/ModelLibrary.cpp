@@ -33,6 +33,12 @@ bool ModelLibrary::Load()
 	for (int index = 0; index < 3; ++index)
 		if (LoadMeshFile(meshPaths[index]))
 			break;
+	const char* cityMeshPaths[] = {"./Data/PlanetaryCityMeshes.txt",
+		"./SimpleGame/Data/PlanetaryCityMeshes.txt",
+		"../../SimpleGame/Data/PlanetaryCityMeshes.txt"};
+	for (const char* path : cityMeshPaths)
+		if (LoadMeshFile(path))
+			break;
 	return !m_Models.empty() || !m_Meshes.empty();
 }
 
@@ -65,6 +71,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 			meshName == "replacement_weapon_arms");
 	bool cacheStaticProjection =
 		meshName.compare(0, 5, "ship_") == 0 ||
+		meshName.compare(0, 5, "CITY_") == 0 ||
 		cacheReplacementProjection || flattenedCorpse || fixedLevelCorpse ||
 		sharedCharacterPose;
 	if (cacheStaticProjection)
@@ -378,6 +385,7 @@ bool ModelLibrary::LoadMeshFile(const char* path)
 	std::ifstream file(path);
 	if (!file.is_open())
 		return false;
+	decltype(m_Meshes) loadedMeshes;
 	std::string currentMesh;
 	std::string line;
 	while (std::getline(file, line))
@@ -390,7 +398,7 @@ bool ModelLibrary::LoadMeshFile(const char* path)
 		if (command == "mesh")
 		{
 			stream >> currentMesh;
-			m_Meshes[currentMesh] = std::vector<MeshTriangle>();
+			loadedMeshes[currentMesh] = std::vector<MeshTriangle>();
 			continue;
 		}
 		if (command != "tri" || currentMesh.empty())
@@ -401,10 +409,13 @@ bool ModelLibrary::LoadMeshFile(const char* path)
 			valid = valid && static_cast<bool>(stream >> triangle.positions[value]);
 		valid = valid && static_cast<bool>(stream >> triangle.red >> triangle.green >> triangle.blue);
 		if (valid)
-			m_Meshes[currentMesh].push_back(triangle);
+			loadedMeshes[currentMesh].push_back(triangle);
 	}
-	for (auto& meshEntry : m_Meshes)
+	bool loadedAnyMesh = false;
+	for (auto& meshEntry : loadedMeshes)
 	{
+		if (meshEntry.second.empty())
+			continue;
 		const bool preserveModelOrigin = meshEntry.first == "void_claw_left" ||
 			meshEntry.first == "void_claw_right";
 		float minimumX = 1.0e9f;
@@ -442,9 +453,11 @@ bool ModelLibrary::LoadMeshFile(const char* path)
 				triangle.positions[vertex * 3 + 2] -= baseZ;
 			}
 		}
+		m_Meshes[meshEntry.first] = std::move(meshEntry.second);
+		loadedAnyMesh = true;
 	}
 	const auto soldier = m_Meshes.find("humanoid_soldier");
-	if (soldier != m_Meshes.end() && !soldier->second.empty())
+	if (soldier != m_Meshes.end() && m_Meshes.count("humanoid_soldier_prone") == 0)
 	{
 		// Bake a 90-degree fall about the local X axis and rest the body on the deck.
 		std::vector<MeshTriangle> prone = soldier->second;
@@ -464,5 +477,5 @@ bool ModelLibrary::LoadMeshFile(const char* path)
 		}
 		m_Meshes.emplace("humanoid_soldier_prone", std::move(prone));
 	}
-	return !m_Meshes.empty();
+	return loadedAnyMesh;
 }
