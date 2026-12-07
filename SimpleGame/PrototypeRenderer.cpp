@@ -360,7 +360,8 @@ void PrototypeRenderer::DrawTriangle(const ScreenPoint& a,
 }
 
 void PrototypeRenderer::DrawTriangles(
-	const std::vector<ColoredTriangle>& triangles, float offsetX, float offsetY)
+	const std::vector<ColoredTriangle>& triangles, float offsetX, float offsetY,
+	const float* silhouetteColor)
 {
 	if (!m_Initialized || triangles.empty())
 		return;
@@ -375,9 +376,9 @@ void PrototypeRenderer::DrawTriangles(
 		{
 			*destination++ = triangle.points[vertexIndex].x + offsetX;
 			*destination++ = triangle.points[vertexIndex].y + offsetY;
-			*destination++ = triangle.red;
-			*destination++ = triangle.green;
-			*destination++ = triangle.blue;
+			*destination++ = silhouetteColor ? silhouetteColor[0] : triangle.red;
+			*destination++ = silhouetteColor ? silhouetteColor[1] : triangle.green;
+			*destination++ = silhouetteColor ? silhouetteColor[2] : triangle.blue;
 			*destination++ = triangle.alpha;
 			*destination++ = 0.0f;
 			*destination++ = 0.0f;

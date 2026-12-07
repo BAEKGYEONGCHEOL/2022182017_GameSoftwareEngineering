@@ -55,7 +55,8 @@ class ModelLibrary
 		float localRotation = 0.0f,
 		float localPivotX = 0.0f,
 		float localPivotY = 0.0f,
-		bool rotateAroundVisualCenter = false) const;
+		bool rotateAroundVisualCenter = false,
+		const float* silhouetteColor = nullptr) const;
 	void PrecacheMesh(const std::string& meshName,
 		float scale = 1.0f,
 		float rotation = 0.0f,
@@ -66,6 +67,8 @@ class ModelLibrary
 		float localPivotY = 0.0f,
 		bool rotateAroundVisualCenter = false) const;
 	float GetGroundedMeshHeight(const std::string& meshName, float fallback) const;
+	bool OccludesIsometricPoint(
+		const std::string& meshName, float x, float y, float z, bool halfTurn) const;
 	bool GetMeshHalfExtents(const std::string& meshName,
 		float rotation,
 		float& halfWidth,

@@ -2945,59 +2945,63 @@ void Game::RenderInterior()
 
 	if (m_CurrentShip == 0)
 	{
-		auto outline = [this](const WorldPoint& point, float width, float height,
-			float red, float green, float blue)
+		auto silhouette = [this](const WorldPoint& point, const char* mesh, float scale,
+			float rotation, float red, float green, float blue)
 		{
-			const ScreenPoint screen = WorldToScreen(point.x, point.y, height * 0.5f);
-			if (std::fabs(screen.x) > m_Renderer->Width() * 0.5f + width ||
-				std::fabs(screen.y) > m_Renderer->Height() * 0.5f + height)
+			const ScreenPoint screen = WorldToScreen(point.x, point.y);
+			const float modelHeight = scale * m_ModelLibrary.GetGroundedMeshHeight(mesh, 1.0f);
+			if (std::fabs(screen.x) > m_Renderer->Width() * 0.5f + 80.0f ||
+				screen.y > m_Renderer->Height() * 0.5f ||
+				screen.y + modelHeight < -m_Renderer->Height() * 0.5f)
 				return;
 			for (const NoctisBuilding& building : NoctisBuildings)
 			{
+				const char* buildingMesh = m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh;
 				const Obstacle bounds = BuildMeshCollision(building.center.x, building.center.y,
-					building.unpoweredMesh, NoctisBuildingScale, 0.0f,
-					building.halfWidth, building.halfHeight);
-				const float entry = std::max(bounds.x - bounds.halfWidth - point.x,
-					bounds.y - bounds.halfHeight - point.y);
-				const float exit = std::min(bounds.x + bounds.halfWidth - point.x,
-					bounds.y + bounds.halfHeight - point.y);
-				// Follow the view ray from the middle of the target through
-				// the building footprint. A forward step rises by TileHeight.
-				const float roofHeight = NoctisBuildingScale *
-					m_ModelLibrary.GetGroundedMeshHeight(building.unpoweredMesh, 62.0f / NoctisBuildingScale);
-				if (entry > exit || exit <= 0.0f ||
-					height * 0.5f + std::max(0.0f, entry) * TileHeight > roofHeight)
+					buildingMesh, NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
+				const float dx = point.x - bounds.x;
+				const float dy = point.y - bounds.y;
+				const float entry = std::max(-bounds.halfWidth - dx, -bounds.halfHeight - dy);
+				const float exit = std::min(bounds.halfWidth - dx, bounds.halfHeight - dy);
+				if (entry > exit || exit <= 0.0f)
 					continue;
-				for (int i = 0; i < 32; ++i)
-				{
-					const float angle = 2.0f * Pi * i / 32.0f;
-					m_Renderer->DrawRect(screen.x + std::cos(angle) * width * 0.5f,
-						screen.y + std::sin(angle) * height * 0.5f,
-						2.6f, 2.6f, red, green, blue, 0.9f);
-				}
+				const float worldToMesh = (TileWidth * 0.5f) / NoctisBuildingScale;
+				const bool relay = building.center.x == NoctisRelayCenter.x &&
+					building.center.y == NoctisRelayCenter.y;
+				if (!m_ModelLibrary.OccludesIsometricPoint(buildingMesh,
+					dx * worldToMesh, dy * worldToMesh, modelHeight * 0.5f / NoctisBuildingScale, relay))
+					continue;
+				const float color[] = {red, green, blue};
+				m_ModelLibrary.DrawMesh(m_Renderer, mesh, screen.x, screen.y, scale,
+					rotation, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, false, color);
 				return;
 			}
 		};
+		auto yaw = [](const WorldPoint& facing) {
+			return std::atan2(facing.y, facing.x) + ModelForwardAxisCorrection;
+		};
 		if (m_PlayerHealth > 0.0f)
-			outline(m_Player, 22.0f, 38.0f, 0.25f, 0.70f, 1.0f);
+			silhouette(m_Player, "humanoid_armed_body", 18.0f, yaw(m_LastMoveDirection), 0.25f, 0.70f, 1.0f);
 		for (const NeutralNpc& npc : m_NeutralNpcs)
 			if (!npc.dead && npc.health > 0.0f)
-				outline(npc.position, 22.0f, 38.0f, 1.0f, 1.0f, 1.0f);
+				silhouette(npc.position, "humanoid_soldier", 18.0f, 1.57f, 1.0f, 1.0f, 1.0f);
 		for (const LevelSurvivor& npc : m_TutorialSurvivors)
 			if (npc.health > 0.0f)
-				outline(npc.position, 22.0f, 38.0f, 1.0f,
-					npc.confused ? 0.22f : 1.0f, npc.confused ? 0.22f : 1.0f);
+				silhouette(npc.position, "humanoid_soldier", 18.0f, yaw(npc.aimDirection),
+					1.0f, npc.confused ? 0.22f : 1.0f, npc.confused ? 0.22f : 1.0f);
 		for (const Enemy& enemy : m_Enemies)
 			if (enemy.active && enemy.health > 0)
-				outline(enemy.position, 36.0f, 24.0f, 0.78f, 0.34f, 1.0f);
-		for (const WorldPoint& record : TutorialRecordPositions)
-			outline(record, 19.0f, 16.0f, 1.0f, 0.87f, 0.24f);
-		outline(TerminalPosition, 28.0f, 30.0f, 1.0f, 0.87f, 0.24f);
-		outline(NoctisRelayEntrance, 36.0f, 34.0f, 1.0f, 0.87f, 0.24f);
+				silhouette(enemy.position, "void_quadruped", 17.0f, yaw(enemy.facingDirection),
+					0.78f, 0.34f, 1.0f);
+		const char* recordMeshes[] = {"replacement_tutorial_record_0",
+			"replacement_tutorial_record_1", "replacement_tutorial_record_2"};
+		for (int i = 0; i < 3; ++i)
+			silhouette(TutorialRecordPositions[i], recordMeshes[i], 18.0f, 0.0f, 1.0f, 0.87f, 0.24f);
+		silhouette(TerminalPosition, "replacement_medical_terminal", 18.0f, 0.0f, 1.0f, 0.87f, 0.24f);
 		if (!m_CoreRecovered)
-			outline(CorePosition, 22.0f, 24.0f, 1.0f, 0.87f, 0.24f);
+			silhouette(CorePosition, "replacement_nav_core_marker", 24.0f, 0.0f, 1.0f, 0.87f, 0.24f);
 		if (m_CoreRecovered && !m_SignalChecked)
-			outline(SignalPosition, 22.0f, 24.0f, 1.0f, 0.87f, 0.24f);
+			silhouette(SignalPosition, "replacement_rescue_signal", 22.0f, 0.0f, 1.0f, 0.87f, 0.24f);
 	}
 }
 

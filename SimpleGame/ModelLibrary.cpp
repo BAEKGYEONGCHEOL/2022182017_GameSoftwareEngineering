@@ -53,7 +53,8 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	float localRotation,
 	float localPivotX,
 	float localPivotY,
-	bool rotateAroundVisualCenter) const
+	bool rotateAroundVisualCenter,
+	const float* silhouetteColor) const
 {
 	auto mesh = m_Meshes.find(meshName);
 	if (mesh == m_Meshes.end())
@@ -88,7 +89,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 				cached.rotateAroundVisualCenter == rotateAroundVisualCenter)
 			{
 				if (renderer != NULL)
-					renderer->DrawTriangles(cached.triangles, x, y);
+					renderer->DrawTriangles(cached.triangles, x, y, silhouetteColor);
 				return;
 			}
 		}
@@ -235,7 +236,8 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	if (renderer != NULL)
 	{
 		renderer->DrawTriangles(
-			*renderTriangles, cacheStaticProjection ? x : 0.0f, cacheStaticProjection ? y : 0.0f);
+			*renderTriangles, cacheStaticProjection ? x : 0.0f, cacheStaticProjection ? y : 0.0f,
+			silhouetteColor);
 	}
 }
 
@@ -261,6 +263,34 @@ void ModelLibrary::PrecacheMesh(const std::string& meshName,
 		localPivotX,
 		localPivotY,
 		rotateAroundVisualCenter);
+}
+
+bool ModelLibrary::OccludesIsometricPoint(
+	const std::string& meshName, float x, float y, float z, bool halfTurn) const
+{
+	const auto mesh = m_Meshes.find(meshName);
+	if (mesh == m_Meshes.end())
+		return false;
+	// The camera ray advances equally along all three mesh axes.
+	const float u = x - y;
+	const float v = z - (x + y) * 0.5f;
+	const float sign = halfTurn ? -1.0f : 1.0f;
+	for (const MeshTriangle& triangle : mesh->second)
+	{
+		const float* p = triangle.positions;
+		const float au = sign * (p[0] - p[1]), av = p[2] - sign * (p[0] + p[1]) * 0.5f;
+		const float bu = sign * (p[3] - p[4]) - au, bv = p[5] - sign * (p[3] + p[4]) * 0.5f - av;
+		const float cu = sign * (p[6] - p[7]) - au, cv = p[8] - sign * (p[6] + p[7]) * 0.5f - av;
+		const float area = bu * cv - bv * cu;
+		if (area >= -0.00001f)
+			continue;
+		const float b = ((u - au) * cv - (v - av) * cu) / area;
+		const float c = (bu * (v - av) - bv * (u - au)) / area;
+		if (b >= 0.0f && c >= 0.0f && b + c <= 1.0f &&
+			p[2] + b * (p[5] - p[2]) + c * (p[8] - p[2]) > z + 0.001f)
+			return true;
+	}
+	return false;
 }
 
 float ModelLibrary::GetGroundedMeshHeight(const std::string& meshName, float fallback) const
