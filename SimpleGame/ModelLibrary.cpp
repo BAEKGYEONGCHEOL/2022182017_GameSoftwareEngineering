@@ -79,7 +79,8 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 		}
 	}
 	// Bound animated poses per mesh so they cannot evict scenery projections.
-	const size_t poseLimit = planetaryMesh ? 32 : 16;
+	const size_t poseLimit = meshName.compare(0, 7, "PLANET_") == 0 ? 64 :
+		(planetaryMesh ? 32 : 16);
 	if (projections.size() >= poseLimit)
 	{
 		std::rotate(projections.begin(), projections.begin() + 1, projections.end());
