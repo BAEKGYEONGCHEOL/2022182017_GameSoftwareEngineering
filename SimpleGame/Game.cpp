@@ -2962,10 +2962,7 @@ void Game::RenderInterior()
 						recordMeshes[recordIndex],
 						record.x,
 						record.y,
-						18.0f,
-						0.0f,
-						m_TutorialRecordsRead[recordIndex] ? Pi : 0.0f,
-						m_TutorialRecordsRead[recordIndex] ? 0.72f : 1.0f);
+						18.0f);
 				});
 		}
 
@@ -3944,25 +3941,21 @@ void Game::RenderFirstLevel()
 	for (size_t index = 0; index < m_StoryDocuments.size(); ++index)
 	{
 		const StoryDocument& document = m_StoryDocuments[index];
-		const float animationOffset = static_cast<float>(index);
 		CreateSceneActor("StoryDocument",
 			document.position.x,
 			document.position.y,
 			0.0f,
 			1,
 			document.position.x + document.position.y,
-			[this, document, animationOffset](const ActorTransform& transform)
+			[this, document](const ActorTransform& transform)
 			{
-				float pulse = document.read
-								  ? 1.0f
-								  : 1.0f + std::sin(m_TotalTime * 5.0f + animationOffset) * 0.12f;
-				ScreenPoint paper = WorldToScreen(transform.x, transform.y, transform.height);
+				const ScreenPoint paper = WorldToScreen(transform.x, transform.y);
 				m_ModelLibrary.DrawMesh(m_Renderer,
 					document.read ? "replacement_document_read" :
 						"replacement_document_unread",
 					paper.x,
 					paper.y,
-					25.0f * pulse);
+					25.0f);
 			});
 	}
 

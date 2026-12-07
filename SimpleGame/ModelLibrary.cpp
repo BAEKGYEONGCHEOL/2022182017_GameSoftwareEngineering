@@ -445,7 +445,21 @@ bool ModelLibrary::LoadMeshFile(const char* path)
 			valid = valid && static_cast<bool>(stream >> triangle.positions[value]);
 		valid = valid && static_cast<bool>(stream >> triangle.red >> triangle.green >> triangle.blue);
 		if (valid)
+		{
+			if (currentMesh.compare(0, 28, "replacement_tutorial_record_") == 0 ||
+				currentMesh == "replacement_document_read" ||
+				currentMesh == "replacement_document_unread")
+			{
+				// Lay the authored vertical display face-up before grounding the mesh.
+				for (int vertex = 0; vertex < 9; vertex += 3)
+				{
+					const float y = triangle.positions[vertex + 1];
+					triangle.positions[vertex + 1] = triangle.positions[vertex + 2];
+					triangle.positions[vertex + 2] = -y;
+				}
+			}
 			loadedMeshes[currentMesh].push_back(triangle);
+		}
 	}
 	bool loadedAnyMesh = false;
 	for (auto& meshEntry : loadedMeshes)
