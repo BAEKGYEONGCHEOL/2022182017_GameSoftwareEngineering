@@ -20,7 +20,7 @@ PALETTE = (
     ('Soot', (.039, .035, .033), 0),
 )
 FAMILIES = ('TerraceHousing', 'RoundClinic', 'SkybridgeOffices', 'PowerPlant', 'CommsTower')
-STATES = ('Lit', 'Burning', 'Collapsed')
+STATES = ('Lit', 'Burning', 'Collapsed', 'Unpowered')
 
 
 class Geometry:
@@ -179,8 +179,12 @@ def main():
             asset.asset_mark()
             asset.asset_data.description = f'{family}, {state}. Ground pivot, front -Y.'
             g, fire = building(i,state)
+            if state == 'Unpowered':
+                powered, _ = building(i, 'Lit')
+                assert g.vertices == powered.vertices and g.faces == powered.faces
+                g.slots = [3 if slot in (4, 5) else slot for slot in g.slots]
             model = g.create(name+'_Structure',asset,materials)
-            if state == 'Collapsed':
+            if state in ('Collapsed', 'Unpowered'):
                 used = {p.material_index for p in model.data.polygons}
                 assert not any(PALETTE[slot][2] for slot in used)
             if fire.faces:
@@ -188,16 +192,16 @@ def main():
             instance = bpy.data.objects.new(name,None)
             instance.instance_type = 'COLLECTION'
             instance.instance_collection = asset
-            instance.location = ((i-2)*7.4,(1-j)*12,0)
+            instance.location = ((i-2)*7.4,(1.5-j)*12,0)
             scene.collection.objects.link(instance)
-    assert sum(c.asset_data is not None for c in bpy.data.collections) == 15
+    assert sum(c.asset_data is not None for c in bpy.data.collections) == 20
     scene.world = bpy.data.worlds.new('Studio')
     scene.world.color = (.12,.12,.12)
     bpy.ops.object.camera_add(location=(12,-42,52))
     cam = bpy.context.object
     cam.rotation_euler = (Vector((0,0,2.6))-cam.location).to_track_quat('-Z','Y').to_euler()
     cam.data.type = 'ORTHO'
-    cam.data.ortho_scale = 44
+    cam.data.ortho_scale = 49
     scene.camera = cam
     for location, power, size in [((-12,-12,24),6500,18),((13,12,23),5500,15)]:
         bpy.ops.object.light_add(type='AREA',location=location)
@@ -207,7 +211,7 @@ def main():
         light.data.size = size
     scene.render.engine = 'BLENDER_EEVEE'
     scene.render.resolution_x = 1800
-    scene.render.resolution_y = 1340
+    scene.render.resolution_y = 1630
     scene.render.resolution_percentage = 100
     scene.render.filepath = str(ROOT/'Previews'/'PlanetaryCity_BuildingAssets.png')
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'Libraries'/'PlanetaryCity_Buildings.blend'), compress=True)
