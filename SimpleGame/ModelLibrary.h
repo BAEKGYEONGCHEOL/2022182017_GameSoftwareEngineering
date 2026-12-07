@@ -102,4 +102,5 @@ class ModelLibrary
 	std::unordered_map<std::string, std::vector<MeshTriangle>> m_Meshes;
 	std::unordered_map<std::string, MeshBounds> m_MeshBounds;
 	mutable std::unordered_map<std::string, std::vector<CachedMeshProjection>> m_StaticMeshCache;
+	mutable CachedMeshProjection m_AnimatedPlanetProjection;
 };

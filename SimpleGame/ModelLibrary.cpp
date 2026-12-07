@@ -62,34 +62,39 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	const bool planetaryMesh =
 		meshName.compare(0, 5, "CITY_") == 0 || meshName.compare(0, 5, "TREE_") == 0 ||
 		meshName.compare(0, 7, "PLANET_") == 0;
-	auto& projections = m_StaticMeshCache[meshName];
-	for (auto cached = projections.begin(); cached != projections.end(); ++cached)
+	const bool animatedPlanet = meshName.compare(0, 7, "PLANET_") == 0;
+	CachedMeshProjection* projection = &m_AnimatedPlanetProjection;
+	if (!animatedPlanet)
 	{
-		if (cached->scale == scale && cached->rotation == rotation &&
-			cached->screenRotation == screenRotation && cached->heightScale == heightScale &&
-			cached->localRotation == localRotation && cached->localPivotX == localPivotX &&
-			cached->localPivotY == localPivotY &&
-			cached->rotateAroundVisualCenter == rotateAroundVisualCenter &&
-			cached->uprightNose == uprightNose)
+		auto& projections = m_StaticMeshCache[meshName];
+		for (auto cached = projections.begin(); cached != projections.end(); ++cached)
 		{
-			if (renderer != nullptr)
-				renderer->DrawTriangles(cached->triangles, x, y, silhouetteColor);
-			std::rotate(cached, cached + 1, projections.end());
-			return;
+			if (cached->scale == scale && cached->rotation == rotation &&
+				cached->screenRotation == screenRotation && cached->heightScale == heightScale &&
+				cached->localRotation == localRotation && cached->localPivotX == localPivotX &&
+				cached->localPivotY == localPivotY &&
+				cached->rotateAroundVisualCenter == rotateAroundVisualCenter &&
+				cached->uprightNose == uprightNose)
+			{
+				if (renderer != nullptr)
+					renderer->DrawTriangles(cached->triangles, x, y, silhouetteColor);
+				std::rotate(cached, cached + 1, projections.end());
+				return;
+			}
 		}
+		// Bound animated poses per mesh so they cannot evict scenery projections.
+		const size_t poseLimit = planetaryMesh ? 32 : 16;
+		if (projections.size() >= poseLimit)
+		{
+			std::rotate(projections.begin(), projections.begin() + 1, projections.end());
+		}
+		else
+		{
+			projections.emplace_back();
+		}
+		projection = &projections.back();
 	}
-	// Bound animated poses per mesh so they cannot evict scenery projections.
-	const size_t poseLimit = meshName.compare(0, 7, "PLANET_") == 0 ? 64 :
-		(planetaryMesh ? 32 : 16);
-	if (projections.size() >= poseLimit)
-	{
-		std::rotate(projections.begin(), projections.begin() + 1, projections.end());
-	}
-	else
-	{
-		projections.emplace_back();
-	}
-	CachedMeshProjection& cached = projections.back();
+	CachedMeshProjection& cached = *projection;
 	cached.scale = scale;
 	cached.rotation = rotation;
 	cached.screenRotation = screenRotation;

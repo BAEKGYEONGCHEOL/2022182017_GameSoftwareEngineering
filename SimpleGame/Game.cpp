@@ -194,7 +194,6 @@ const struct CampaignPlanetVisual
 };
 // Match the length of the horizontal projection axis (1, -1, 0).
 const float CampaignPlanetHeightScale = 1.22474487f;
-const int CampaignPlanetSpinSteps = 64;
 const WorldPoint FirstLevelWeaponPosition = {-1.5f, 0.0f};
 const WorldPoint SpaceBoundaryCenter = {0.0f, 325.0f};
 const float SpaceBoundaryHalfWidth = 620.0f;
@@ -3517,9 +3516,7 @@ void Game::RenderSpace()
 		if (hasMesh)
 		{
 			const float turns = m_TotalTime / (14.0f + fixedShipIndex * 2.0f);
-			const int spinStep = static_cast<int>(
-				(turns - std::floor(turns)) * CampaignPlanetSpinSteps);
-			const float rotation = spinStep * (2.0f * Pi / CampaignPlanetSpinSteps);
+			const float rotation = (turns - std::floor(turns)) * (2.0f * Pi);
 			m_ModelLibrary.DrawMesh(m_Renderer, planet.mesh, fixedX, fixedY,
 				planet.scale, rotation, 0.0f, CampaignPlanetHeightScale);
 		}
