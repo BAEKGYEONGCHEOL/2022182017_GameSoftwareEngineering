@@ -160,7 +160,10 @@ def building(family, state):
         g.box(0,-1.89,2.78,.54,.05,.14,4)
         g.box(0,-1.89,2.59,.14,.05,.52,4)
     if family == 3:
-        for x in (-.64,.64):
+        # The Noctis relay is turned 180 degrees to face its entrance.
+        # Seat the stacks on the camera-facing half of the roof in that view.
+        stack_y = -.78
+        for x in (-.48,.48):
             top = roof + (1.6 if ruined else 2.35)
             if ruined:
                 levels = [(roof-.9,.26,.26,0,0), (top-.15,.19,.19,0,0),
@@ -175,9 +178,9 @@ def building(family, state):
                     for i in range(9)
                 ]
                 levels.append((top,.22,.22,0,0))
-            g.loft(x,.68,levels,1,10,(0,.22 if ruined else 0,0))
+            g.loft(x,stack_y,levels,1,10,(0,.22 if ruined else 0,0))
             if not ruined:
-                g.loft(x,.68,[(top-.30,.205,.205,0,0),(top-.20,.205,.205,0,0)],5,10)
+                g.loft(x,stack_y,[(top-.30,.205,.205,0,0),(top-.20,.205,.205,0,0)],5,10)
     elif not ruined:
         for x in (-.44,.40):
             g.box(x,.28,roof,.48,.63,.32,1)
