@@ -35,11 +35,14 @@ struct NoctisBuilding
 };
 
 const float NoctisBuildingScale = 20.0f;
+const WorldPoint NoctisRelayCenter = {5.5f, 14.0f};
+// The authored front door faces -Y. Leave room to stand outside the plinth.
+const WorldPoint NoctisRelayEntrance = {5.5f, 8.7f};
 const NoctisBuilding NoctisBuildings[] = {
 	{{-8.0f, -9.0f}, "CITY_01_TerraceHousing_Unpowered", "CITY_01_TerraceHousing_Lit", 2.0f, 3.0f},
 	{{-25.0f, -10.0f}, "CITY_02_RoundClinic_Unpowered", "CITY_02_RoundClinic_Lit", 2.0f, 2.0f},
 	{{-7.0f, 5.0f}, "CITY_03_SkybridgeOffices_Unpowered", "CITY_03_SkybridgeOffices_Lit", 2.0f, 2.0f},
-	{{-26.0f, 16.0f}, "CITY_04_PowerPlant_Unpowered", "CITY_04_PowerPlant_Lit", 2.0f, 2.0f},
+	{NoctisRelayCenter, "CITY_04_PowerPlant_Unpowered", "CITY_04_PowerPlant_Lit", 2.0f, 2.0f},
 	{{15.0f, -4.0f}, "CITY_05_CommsTower_Unpowered", "CITY_05_CommsTower_Lit", 2.0f, 3.0f}
 };
 
@@ -76,7 +79,6 @@ const WorldPoint TutorialRecordPositions[] = {
 	{10.0f, -13.0f}, {-11.0f, 12.0f}, {12.0f, 10.0f}};
 const WorldPoint SignalPosition = {-12.0f, 16.0f};
 const WorldPoint CorePosition = {16.0f, 15.0f};
-const WorldPoint CockpitPosition = {-16.0f, 15.0f};
 const WorldPoint TutorialPersonalShipDockPosition = {-28.0f, -28.0f};
 const WorldPoint FirstLevelPersonalShipDockPosition = {-57.0f, -57.0f};
 const WorldPoint TutorialPersonalShipCockpitPosition = {-28.0f, -25.0f};
@@ -1648,15 +1650,7 @@ bool Game::IsBlockedByInteriorFixture(
 			0.0f,
 			0.62f,
 			0.50f);
-		const Obstacle cockpit = BuildMeshCollision(CockpitPosition.x,
-			CockpitPosition.y,
-			"ship_console",
-			24.0f,
-			0.0f,
-			0.72f,
-			0.58f);
-		return OverlapsObstacle(x, y, radius, terminal) ||
-			OverlapsObstacle(x, y, radius, cockpit);
+		return OverlapsObstacle(x, y, radius, terminal);
 	}
 
 	for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
@@ -1755,15 +1749,15 @@ void Game::HandleInteraction()
 	{
 		m_CoreRecovered = true;
 		m_Quest = ActivateNoctisSystems;
-		SetMessage(L"전력 코어를 회수했습니다. 도시 전력 제어소에서 전력을 복구하십시오.", 4.0f);
+		SetMessage(L"전력 코어를 회수했습니다. 전력 중계소 입구에서 전력을 복구하십시오.", 4.0f);
 		return;
 	}
-	if (m_CurrentShip == 0 && !m_CoreRecovered && IsNear(CockpitPosition, 1.25f))
+	if (m_CurrentShip == 0 && !m_CoreRecovered && IsNear(NoctisRelayEntrance, 1.25f))
 	{
-		SetMessage(L"도시 전력 제어소가 응답하지 않습니다. 전력 코어를 먼저 회수하십시오.", 4.0f);
+		SetMessage(L"전력 중계소 입구가 응답하지 않습니다. 전력 코어를 먼저 회수하십시오.", 4.0f);
 		return;
 	}
-	if (m_Quest == ActivateNoctisSystems && IsNear(CockpitPosition, 1.25f))
+	if (m_Quest == ActivateNoctisSystems && IsNear(NoctisRelayEntrance, 1.25f))
 	{
 		m_NoctisSystemsOnline = true;
 		m_Quest = BoardPersonalShipToErebus;
@@ -2075,7 +2069,7 @@ std::wstring Game::ObjectiveText() const
 	if (m_Quest == FindCore)
 		return L"목표: 전력 코어를 회수하십시오 [E]";
 	if (m_Quest == ActivateNoctisSystems)
-		return L"목표: 도시 전력 제어소에서 전력을 복구하십시오 [E]";
+		return L"목표: 전력 중계소 입구에서 전력을 복구하십시오 [E]";
 	if (m_Quest == BoardPersonalShipToErebus)
 		return L"목표: 착륙장의 개인 우주선으로 복귀하십시오 [E]";
 	if (m_Quest == FlyToSignal)
@@ -2352,7 +2346,7 @@ std::string Game::BuildMonitoringJson() const
 		appendObject("noctis_core", L"항법 코어", "noctis", "core", CorePosition);
 	if (m_CoreRecovered && !m_SignalChecked)
 		appendObject("noctis_signal", L"구조 신호 단말", "noctis", "terminal", SignalPosition);
-	appendObject("noctis_cockpit", L"조종 장치", "noctis", "console", CockpitPosition);
+	appendObject("noctis_power_relay", L"전력 중계소 입구", "noctis", "power_relay", NoctisRelayEntrance);
 	appendObject("noctis_personal_ship", L"개인 우주선", "noctis", "ship", TutorialPersonalShipDockPosition);
 	if (erebusGenerated)
 	{
@@ -2498,10 +2492,10 @@ std::wstring Game::InteractionText() const
 	}
 	if (m_Mode != OnFoot)
 		return L"";
-	if (m_CurrentShip == 0 && IsNear(CockpitPosition, 1.25f))
+	if (m_CurrentShip == 0 && IsNear(NoctisRelayEntrance, 1.25f))
 	{
 		if (!m_CoreRecovered)
-			return L"[E] 노크티스 전력 제어소 - 항법 코어 필요";
+			return L"[E] 전력 중계소 입구 - 전력 코어 필요";
 		if (m_Quest == ActivateNoctisSystems)
 			return L"[E] 노크티스 시스템 복구";
 	}
@@ -2530,8 +2524,8 @@ std::wstring Game::InteractionText() const
 		return L"[E] 구조 신호 조사";
 	if (m_Quest == FindCore && AllEnemiesDefeated() && IsNear(CorePosition, 1.2f))
 		return L"[E] 항법 코어 회수";
-	if (m_Quest == ActivateNoctisSystems && IsNear(CockpitPosition, 1.25f))
-		return L"[E] 항법 코어 설치 및 노크티스 시스템 복구";
+	if (m_Quest == ActivateNoctisSystems && IsNear(NoctisRelayEntrance, 1.25f))
+		return L"[E] 전력 코어 설치 및 노크티스 전력 복구";
 	return L"";
 }
 
@@ -2873,24 +2867,11 @@ void Game::RenderInterior()
 		}
 	}
 
-	CreateSceneActor("NoctisFlightControl",
-		CockpitPosition.x,
-		CockpitPosition.y,
-		0.0f,
-		1,
-		CockpitPosition.x + CockpitPosition.y,
-		[this](const ActorTransform& transform)
-		{
-			const ScreenPoint cockpit = WorldToScreen(transform.x, transform.y);
-			DrawFlightControlConsole(cockpit.x, cockpit.y, m_NoctisSystemsOnline, false);
-			m_Renderer->DrawString(cockpit.x - 75.0f,
-				cockpit.y + 92.0f,
-				L"노크티스 전력 제어소",
-				m_NoctisSystemsOnline ? 0.28f : 0.70f,
-				m_NoctisSystemsOnline ? 0.88f : 0.36f,
-				m_NoctisSystemsOnline ? 0.92f : 0.34f,
-				0.95f);
-		});
+	const ScreenPoint relayLabel = WorldToScreen(NoctisRelayCenter.x, NoctisRelayCenter.y,
+		NoctisBuildingScale * m_ModelLibrary.GetGroundedMeshHeight(
+			"CITY_04_PowerPlant_Unpowered", 3.1f) + 12.0f);
+	m_Renderer->DrawString(relayLabel.x - 65.0f, relayLabel.y,
+		L"노크티스 전력 중계소", 0.88f, 0.82f, 0.36f, 0.95f);
 
 
 	for (size_t i = 0; i < m_Projectiles.size(); ++i)
@@ -2967,7 +2948,7 @@ void Game::RenderInterior()
 		for (const WorldPoint& record : TutorialRecordPositions)
 			outline(record, 19.0f, 16.0f, 1.0f, 0.87f, 0.24f);
 		outline(TerminalPosition, 28.0f, 30.0f, 1.0f, 0.87f, 0.24f);
-		outline(CockpitPosition, 36.0f, 34.0f, 1.0f, 0.87f, 0.24f);
+		outline(NoctisRelayEntrance, 36.0f, 34.0f, 1.0f, 0.87f, 0.24f);
 		if (!m_CoreRecovered)
 			outline(CorePosition, 22.0f, 24.0f, 1.0f, 0.87f, 0.24f);
 		if (m_CoreRecovered && !m_SignalChecked)
