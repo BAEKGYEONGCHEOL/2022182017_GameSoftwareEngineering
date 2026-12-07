@@ -23,6 +23,7 @@ const float ModelForwardAxisCorrection = Pi * 0.5f;
 const float ShipMeshYaw = Pi * 0.25f;
 // Present the cockpit at a symmetric angle to the isometric camera.
 const float PlayerShipUpMeshYaw = -Pi * 0.25f;
+const char* const PersonalShipMesh = "replacement_docked_player_ship";
 const float ShipUpHeading = Pi * 0.5f;
 const float TileWidth = 64.0f;
 const float TileHeight = 32.0f;
@@ -864,7 +865,8 @@ void Game::PrecacheGameplayMeshes()
 	m_ModelLibrary.PrecacheMesh("replacement_magazine_effect", 32.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_document_unread", 25.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_document_read", 25.0f);
-	m_ModelLibrary.PrecacheMesh("replacement_docked_player_ship", 30.0f);
+	m_ModelLibrary.DrawMesh(nullptr, PersonalShipMesh, 0.0f, 0.0f, 26.0f,
+		PlayerShipUpMeshYaw, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, false, nullptr, true);
 	m_ModelLibrary.PrecacheMesh("replacement_tutorial_record_0", 18.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_tutorial_record_1", 18.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_tutorial_record_2", 18.0f);
@@ -3532,7 +3534,7 @@ void Game::RenderSpace()
 		[this](const ActorTransform& transform)
 		{
 			m_ModelLibrary.DrawMesh(m_Renderer,
-				"replacement_player_ship",
+				PersonalShipMesh,
 				transform.x,
 				transform.y,
 				30.0f * transform.scaleX,
@@ -3811,7 +3813,7 @@ void Game::CreatePersonalShipInteriorActors(const WorldPoint& dockPosition)
 			const ScreenPoint pad = WorldToScreen(transform.x, transform.y);
 			const ScreenPoint boardingPoint = WorldToScreen(transform.x, transform.y + 3.0f);
 			m_Renderer->DrawSoftShadow(pad.x, pad.y, 100.0f, 38.0f, 0.85f);
-			m_ModelLibrary.DrawMesh(m_Renderer, "replacement_docked_player_ship",
+			m_ModelLibrary.DrawMesh(m_Renderer, PersonalShipMesh,
 				pad.x, pad.y, 26.0f, PlayerShipUpMeshYaw,
 				0.0f, 1.0f, 0.0f, 0.0f, 0.0f, false, nullptr, true);
 			m_Renderer->DrawString(boardingPoint.x - 66.0f, boardingPoint.y + 18.0f,
@@ -4131,7 +4133,7 @@ void Game::RenderDestination()
 		[this](const ActorTransform& transform)
 		{
 			m_ModelLibrary.DrawMesh(m_Renderer,
-				"replacement_docked_player_ship",
+				PersonalShipMesh,
 				transform.x,
 				transform.y,
 				30.0f * transform.scaleX,
