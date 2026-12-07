@@ -61,6 +61,8 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 
 	const bool flattenedCorpse = heightScale < 0.5f;
 	const bool fixedLevelCorpse = meshName == "humanoid_soldier_prone";
+	const bool planetaryMesh =
+		meshName.compare(0, 5, "CITY_") == 0 || meshName.compare(0, 5, "TREE_") == 0;
 	const bool sharedCharacterPose =
 		(meshName == "humanoid_soldier" || meshName == "humanoid_armed_body" ||
 			meshName == "void_quadruped") &&
@@ -71,8 +73,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 			meshName == "replacement_weapon_arms");
 	bool cacheStaticProjection =
 		meshName.compare(0, 5, "ship_") == 0 ||
-		meshName.compare(0, 5, "CITY_") == 0 ||
-		meshName.compare(0, 5, "TREE_") == 0 ||
+		planetaryMesh ||
 		cacheReplacementProjection || flattenedCorpse || fixedLevelCorpse ||
 		sharedCharacterPose;
 	if (cacheStaticProjection)
@@ -101,7 +102,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	const float screenSine = std::sin(screenRotation);
 	const float localCosine = std::cos(localRotation);
 	const float localSine = std::sin(localRotation);
-	const bool cullBackFaces = meshName == "ship_wall_clean";
+	const bool cullBackFaces = planetaryMesh || meshName == "ship_wall_clean";
 	std::vector<ColoredTriangle>* renderTriangles = &m_DynamicMeshScratch;
 	if (cacheStaticProjection)
 	{
@@ -179,7 +180,11 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 			rendered.points[vertex] = {
 				baseX + pivotRelativeX * screenCosine - pivotRelativeY * screenSine,
 				baseY + pivotRelativeX * screenSine + pivotRelativeY * screenCosine};
-			rendered.depth += rendered.points[vertex].y;
+			// The planetary view looks down from +X, +Y, +Z. Screen height
+			// is not camera depth and can draw far walls over near walls.
+			rendered.depth += planetaryMesh
+				? (rotatedX + rotatedY) * heightScale + localZ
+				: rendered.points[vertex].y;
 		}
 		rendered.depth /= 3.0f;
 		if (cullBackFaces)
@@ -189,7 +194,8 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 					(rendered.points[2].y - rendered.points[0].y) -
 				(rendered.points[1].y - rendered.points[0].y) *
 					(rendered.points[2].x - rendered.points[0].x);
-			if (signedScreenArea >= -0.0001f)
+			// Outward planetary faces project counterclockwise in y-up space.
+			if (planetaryMesh ? signedScreenArea <= 0.0001f : signedScreenArea >= -0.0001f)
 				continue;
 		}
 		const float edgeOneX = rotatedPositions[3] - rotatedPositions[0];
