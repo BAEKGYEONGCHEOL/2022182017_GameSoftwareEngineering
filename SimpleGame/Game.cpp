@@ -987,12 +987,12 @@ void Game::Update(float deltaSeconds)
 					m_Mode = OnFoot;
 					m_Quest = BoardPersonalShipToStation;
 					m_Player = {-23.0f, -28.0f};
-					SetMessage(L"노크티스 착륙장으로 귀환했습니다. 개인 우주선으로 은하계 중심 행성 폐허 항로를 선택하십시오.", 5.0f);
+					SetMessage(L"노크티스 착륙장으로 귀환했습니다. 개인 우주선으로 은하계의 중심 폐허 행성 항로를 선택하십시오.", 5.0f);
 				}
 				else if (m_CurrentShip == 2 && m_Quest == FlyToStation)
 				{
 					m_Mode = Complete;
-SetMessage(L"은하계 중심 행성 폐허에 착륙했습니다. 다음 항로가 열렸습니다.", 6.0f);
+SetMessage(L"은하계의 중심 폐허 행성에 착륙했습니다. 다음 항로가 열렸습니다.", 6.0f);
 				}
 				else
 				{
@@ -1052,7 +1052,7 @@ const wchar_t* Game::FixedShipName(int shipIndex) const
 	if (shipIndex == 1)
 		return L"에레보스";
 	if (shipIndex == 2)
-		return L"은하계 중심 행성 폐허";
+		return L"은하계의 중심 폐허 행성";
 	if (shipIndex == 3)
 		return Level02AsterionProfile().name;
 	if (shipIndex == 4)
@@ -2214,7 +2214,7 @@ ScreenPoint Game::WorldToScreen(float x, float y, float height) const
 std::wstring Game::ObjectiveText() const
 {
 	if (m_Mode == Complete)
-		return L"은하계 중심 행성 폐허 착륙: 다음 장으로 이어지는 항로를 확보했습니다";
+		return L"은하계의 중심 폐허 행성 착륙: 다음 장으로 이어지는 항로를 확보했습니다";
 	if (m_Mode == FirstLevel)
 	{
 		if (m_Quest == BoardPersonalShipToNoctis)
@@ -2229,7 +2229,7 @@ std::wstring Game::ObjectiveText() const
 	if ((m_Mode == ShipControl || m_Mode == Transition) && m_Quest == ReturnToNoctis)
 		return L"목표: 노크티스 행성에 착륙하십시오";
 	if ((m_Mode == ShipControl || m_Mode == Transition) && m_Quest == FlyToStation)
-		return L"목표: 은하계 중심 행성 폐허에 착륙하십시오";
+		return L"목표: 은하계의 중심 폐허 행성에 착륙하십시오";
 	if (m_Quest == FindCore && !AllEnemiesDefeated())
 		return L"목표: 숲길과 도시의 공허종을 처치하십시오";
 	if (m_Quest == FindCore)
@@ -2241,7 +2241,7 @@ std::wstring Game::ObjectiveText() const
 	if (m_Quest == FlyToSignal)
 		return L"목표: 에레보스 행성에 착륙하십시오";
 	if (m_Quest == BoardPersonalShipToStation)
-		return L"목표: 개인 우주선으로 복귀하여 은하계 중심 행성 폐허 항로를 선택하십시오 [E]";
+		return L"목표: 개인 우주선으로 복귀하여 은하계의 중심 폐허 행성 항로를 선택하십시오 [E]";
 	return L"현재 위치: 노크티스 행성";
 }
 
@@ -2389,7 +2389,7 @@ std::string Game::BuildMonitoringJson() const
 			 << ",\"power\":" << profile.power << "}"
 			 << ",\"mapAvailable\":false,\"bounds\":{\"minX\":-64,\"maxX\":64,\"minY\":-64,\"maxY\":64}},";
 	}
-	json << "{\"id\":\"station\",\"name\":" << JsonString(L"은하계 중심 행성 폐허")
+	json << "{\"id\":\"station\",\"name\":" << JsonString(L"은하계의 중심 폐허 행성")
 		 << ",\"status\":" << JsonString(stationStatus)
 		 << ",\"npcAlive\":0,\"npcTotal\":0,\"mobAlive\":0,\"mobTotal\":0"
 		 << ",\"atmosphere\":{\"profile\":\"unknown\",\"fear\":0,\"contamination\":0,\"power\":0}"
@@ -2612,7 +2612,7 @@ std::wstring Game::InteractionText() const
 		if (m_TravelDestinationShip == 0)
 			return L"[E] 노크티스에 착륙";
 		if (m_TravelDestinationShip == 2)
-			return L"[E] 은하계 중심 행성 폐허에 착륙";
+			return L"[E] 은하계의 중심 폐허 행성에 착륙";
 		return L"[E] 에레보스에 착륙";
 	}
 	if (m_Mode == FirstLevel && !m_LevelWeaponCollected && IsNear(FirstLevelWeaponPosition, 1.2f))
@@ -2668,7 +2668,7 @@ std::wstring Game::InteractionText() const
 	if ((m_Quest == BoardPersonalShipToErebus || m_Quest == BoardPersonalShipToStation) &&
 		IsNear(TutorialPersonalShipCockpitPosition, 1.6f))
 		return m_Quest == BoardPersonalShipToErebus ? L"[E] 개인 우주선으로 에레보스 출항"
-												 : L"[E] 개인 우주선으로 은하계 중심 행성 폐허로 출항";
+												 : L"[E] 개인 우주선으로 은하계의 중심 폐허 행성로 출항";
 	for (size_t index = 0; index < m_TutorialSurvivors.size(); ++index)
 	{
 		if (m_TutorialSurvivors[index].health > 0 &&

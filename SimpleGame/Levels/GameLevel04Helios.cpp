@@ -5,7 +5,7 @@ ShipLevelProfile Game::Level04HeliosProfile() const
 {
 	return {5,
 		"helios",
-		L"초계함 헬리오스",
+		L"포화 속의 행성 헬리오스",
 		{360.0f, 120.0f},
 		19,
 		20,
