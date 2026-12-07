@@ -570,7 +570,7 @@ void Game::Reset()
 	m_AsteroidSpawnCounter = 0;
 	m_CurrentShip = 0;
 	m_TravelDestinationShip = 1;
-	m_Message = L"노크티스 착륙장 · 숲길을 지나 정전된 도시를 조사하십시오."
+	m_Message = L"노크티스 착륙장 · 숲길을 지나 정전된 도시를 조사하십시오.";
 	m_MessageTimer = 6.0f;
 	m_Dialogue.clear();
 	m_DialogueSpeakerPosition = m_Player;
