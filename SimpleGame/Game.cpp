@@ -2980,21 +2980,12 @@ void Game::RenderInterior()
 				[this](const ActorTransform& transform)
 				{
 					const ScreenPoint core = WorldToScreen(transform.x, transform.y);
-					const float corePulse = AllEnemiesDefeated()
-						? 1.0f + std::sin(m_TotalTime * 5.0f) * 0.08f
-						: 0.90f;
+					m_Renderer->DrawSoftShadow(core.x, core.y, 32.0f, 12.0f, 0.65f);
 					m_ModelLibrary.DrawMesh(m_Renderer,
 						"replacement_nav_core_marker",
 						core.x,
 						core.y,
-						24.0f * corePulse,
-						0.0f,
-						m_TotalTime * 0.35f,
-						1.0f,
-						0.0f,
-						0.0f,
-						0.0f,
-						true);
+						24.0f);
 				});
 		}
 
@@ -3009,13 +3000,12 @@ void Game::RenderInterior()
 				[this](const ActorTransform& transform)
 				{
 					const ScreenPoint signal = WorldToScreen(transform.x, transform.y);
-					const float signalPulse =
-						1.0f + std::sin(m_TotalTime * 4.5f) * 0.10f;
+					m_Renderer->DrawSoftShadow(signal.x, signal.y, 28.0f, 10.0f, 0.65f);
 					m_ModelLibrary.DrawMesh(m_Renderer,
 						"replacement_rescue_signal",
 						signal.x,
 						signal.y,
-						22.0f * signalPulse);
+						22.0f);
 				});
 		}
 	}
