@@ -194,6 +194,19 @@ const struct CampaignPlanetVisual
 };
 // Match the length of the horizontal projection axis (1, -1, 0).
 const float CampaignPlanetHeightScale = 1.22474487f;
+const float CampaignPlanetSizeMultiplier = 3.0f;
+const float SpaceViewScale = 0.72f;
+
+float PlanetCollisionRadius(int index)
+{
+	return CampaignPlanets[index].scale * CampaignPlanetSizeMultiplier *
+		1.41421356f / SpaceViewScale + 12.0f;
+}
+
+float PlanetLandingRadius(int index)
+{
+	return PlanetCollisionRadius(index) + 55.0f;
+}
 const WorldPoint FirstLevelWeaponPosition = {-1.5f, 0.0f};
 const WorldPoint SpaceBoundaryCenter = {0.0f, 1625.0f};
 const float SpaceBoundaryHalfWidth = 3100.0f;
@@ -768,6 +781,12 @@ void Game::Reset()
 		enemy.homePosition = enemy.position = placeOnStreet(enemy.position);
 	AssignSurvivorSquads(m_TutorialSurvivors);
 
+#ifdef _DEBUG
+	m_Quest = FlyToSignal;
+	BeginPersonalShipTravel(1);
+	m_ShipPosition.y += PlanetCollisionRadius(m_CurrentShip) + 30.0f;
+	m_PreviousShipPosition = m_ShipPosition;
+#endif
 	m_Asteroids.resize(SpaceAsteroidCount);
 	for (size_t i = 0; i < m_Asteroids.size(); ++i)
 		RespawnAsteroid(m_Asteroids[i], i);
@@ -818,7 +837,8 @@ void Game::MouseButton(int button, int state)
 void Game::PrecacheGameplayMeshes()
 {
 	for (const CampaignPlanetVisual& planet : CampaignPlanets)
-		m_ModelLibrary.PrecacheMesh(planet.mesh, planet.scale, 0.0f, 0.0f, CampaignPlanetHeightScale);
+		m_ModelLibrary.PrecacheMesh(planet.mesh, planet.scale * CampaignPlanetSizeMultiplier,
+			0.0f, 0.0f, CampaignPlanetHeightScale);
 	for (const NoctisTreePlacement& tree : NoctisTrees)
 		m_ModelLibrary.PrecacheMesh(tree.mesh, tree.scale, tree.yaw);
 	for (const NoctisBuilding& building : NoctisBuildings)
@@ -1991,8 +2011,7 @@ void Game::UpdateShip(float deltaSeconds)
 	for (int fixedShipIndex = 0; fixedShipIndex < 6; ++fixedShipIndex)
 	{
 		const WorldPoint fixedShipPosition = FixedShipPosition(fixedShipIndex);
-		const float collisionRadius = fixedShipIndex == 2 ? 76.0f :
-			(fixedShipIndex == 1 ? 68.0f : 58.0f);
+		const float collisionRadius = PlanetCollisionRadius(fixedShipIndex);
 		const float previousDistance = Length(
 			m_PreviousShipPosition.x - fixedShipPosition.x,
 			m_PreviousShipPosition.y - fixedShipPosition.y);
@@ -2061,7 +2080,8 @@ void Game::UpdateShip(float deltaSeconds)
 	const WorldPoint destination = FixedShipPosition(m_TravelDestinationShip);
 	float destinationDistance =
 		Length(m_ShipPosition.x - destination.x, m_ShipPosition.y - destination.y);
-	if ((m_KeyPressed['e'] || m_KeyPressed['E']) && destinationDistance < 85.0f)
+	if ((m_KeyPressed['e'] || m_KeyPressed['E']) &&
+		destinationDistance < PlanetLandingRadius(m_TravelDestinationShip))
 	{
 		m_Mode = Transition;
 		m_TransitionTimer = 0.0f;
@@ -2139,7 +2159,8 @@ void Game::RespawnAsteroid(Asteroid& asteroid, size_t asteroidIndex)
 		for (int i = 0; i < 6; ++i)
 		{
 			const WorldPoint planet = FixedShipPosition(i);
-			if (Length(asteroid.position.x - planet.x, asteroid.position.y - planet.y) < 200.0f)
+			if (Length(asteroid.position.x - planet.x, asteroid.position.y - planet.y) <
+				PlanetLandingRadius(i) + 35.0f)
 			{
 				nearPlanet = true;
 				break;
@@ -2615,7 +2636,7 @@ std::wstring Game::InteractionText() const
 		const WorldPoint destination = FixedShipPosition(m_TravelDestinationShip);
 		float distance = Length(
 			m_ShipPosition.x - destination.x, m_ShipPosition.y - destination.y);
-		if (distance >= 85.0f)
+		if (distance >= PlanetLandingRadius(m_TravelDestinationShip))
 			return L"";
 		if (m_Quest == FlyToSignal)
 			return L"[E] 구조 신호에 진입";
@@ -3520,6 +3541,7 @@ void Game::RenderSpace()
 				fixedX, fixedY, 125.0f, 58.0f, 0.08f, 0.34f, 0.46f, beaconPulse);
 		}
 		const CampaignPlanetVisual& planet = CampaignPlanets[fixedShipIndex];
+		const float visualScale = planet.scale * CampaignPlanetSizeMultiplier;
 		float halfWidth = 0.0f, halfHeight = 0.0f;
 		const bool hasMesh = m_ModelLibrary.GetMeshHalfExtents(planet.mesh, 0.0f, halfWidth, halfHeight);
 		if (hasMesh)
@@ -3527,13 +3549,14 @@ void Game::RenderSpace()
 			const float turns = m_TotalTime / (14.0f + fixedShipIndex * 2.0f);
 			const float rotation = (turns - std::floor(turns)) * (2.0f * Pi);
 			m_ModelLibrary.DrawMesh(m_Renderer, planet.mesh, fixedX, fixedY,
-				planet.scale, rotation, 0.0f, CampaignPlanetHeightScale);
+				visualScale, rotation, 0.0f, CampaignPlanetHeightScale);
 		}
 		else
-			m_Renderer->DrawEllipse(fixedX, fixedY + planet.scale, planet.scale * 2.0f,
-				planet.scale * 2.0f, 0.24f, 0.46f, 0.58f, 1.0f);
+			m_Renderer->DrawEllipse(fixedX, fixedY, visualScale * 2.82842712f,
+				visualScale * 2.82842712f, 0.24f, 0.46f, 0.58f, 1.0f);
 		m_Renderer->DrawString(
-			fixedX - 54.0f, fixedY + 104.0f, FixedShipName(fixedShipIndex), 0.48f, 0.90f, 0.94f, 1.0f);
+			fixedX - 54.0f, fixedY + visualScale * 1.41421356f + 16.0f,
+			FixedShipName(fixedShipIndex), 0.48f, 0.90f, 0.94f, 1.0f);
 	}
 	float impactShake = m_ShipImpactFlash > 0.0f ? std::sin(m_TotalTime * 95.0f) * 6.0f : 0.0f;
 	float shipX = impactShake;
