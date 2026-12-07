@@ -20,6 +20,7 @@ PALETTE = (
 )
 FAMILIES = ('TerraceHousing', 'RoundClinic', 'SkybridgeOffices', 'PowerPlant', 'CommsTower')
 STATES = ('Lit', 'Burning', 'Collapsed', 'Unpowered')
+BUILDING_SCALE = 4.0
 
 
 class Geometry:
@@ -221,6 +222,7 @@ def main():
                 powered = building(i, 'Lit')
                 assert g.vertices == powered.vertices and g.faces == powered.faces
                 g.slots = [3 if slot in (4, 5) else slot for slot in g.slots]
+            g.vertices = [vertex * BUILDING_SCALE for vertex in g.vertices]
             model = g.create(name,asset,materials)
             model.asset_mark()
             model.asset_data.description = f'{family}, {state}. Single mesh, ground pivot, front -Y.'
@@ -230,23 +232,24 @@ def main():
             instance = bpy.data.objects.new(name+'_Preview',None)
             instance.instance_type = 'COLLECTION'
             instance.instance_collection = asset
-            instance.location = ((i-2)*7.4,(1.5-j)*12,0)
+            instance.location = Vector(((i-2)*7.4,(1.5-j)*12,0)) * BUILDING_SCALE
             scene.collection.objects.link(instance)
     assert sum(o.type == 'MESH' and o.asset_data is not None for o in bpy.data.objects) == 20
     scene.world = bpy.data.worlds.new('Studio')
     scene.world.color = (.12,.12,.12)
-    bpy.ops.object.camera_add(location=(12,-42,52))
+    bpy.ops.object.camera_add(location=Vector((12,-42,52)) * BUILDING_SCALE)
     cam = bpy.context.object
-    cam.rotation_euler = (Vector((0,0,2.6))-cam.location).to_track_quat('-Z','Y').to_euler()
+    cam.rotation_euler = (Vector((0,0,2.6)) * BUILDING_SCALE - cam.location).to_track_quat('-Z','Y').to_euler()
     cam.data.type = 'ORTHO'
-    cam.data.ortho_scale = 49
+    cam.data.ortho_scale = 49 * BUILDING_SCALE
+    cam.data.clip_end *= BUILDING_SCALE
     scene.camera = cam
     for location, power, size in [((-12,-12,24),6500,18),((13,12,23),5500,15)]:
-        bpy.ops.object.light_add(type='AREA',location=location)
+        bpy.ops.object.light_add(type='AREA',location=Vector(location) * BUILDING_SCALE)
         light = bpy.context.object
         light.rotation_euler = (-light.location).to_track_quat('-Z','Y').to_euler()
-        light.data.energy = power
-        light.data.size = size
+        light.data.energy = power * BUILDING_SCALE ** 2
+        light.data.size = size * BUILDING_SCALE
     scene.render.engine = 'BLENDER_EEVEE'
     scene.render.resolution_x = 1800
     scene.render.resolution_y = 1630

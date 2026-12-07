@@ -65,6 +65,7 @@ class ModelLibrary
 		float localPivotX = 0.0f,
 		float localPivotY = 0.0f,
 		bool rotateAroundVisualCenter = false) const;
+	float GetGroundedMeshHeight(const std::string& meshName, float fallback) const;
 	bool GetMeshHalfExtents(const std::string& meshName,
 		float rotation,
 		float& halfWidth,

@@ -36,11 +36,11 @@ struct NoctisBuilding
 
 const float NoctisBuildingScale = 20.0f;
 const NoctisBuilding NoctisBuildings[] = {
-	{{-8.0f, -5.0f}, "CITY_01_TerraceHousing_Unpowered", "CITY_01_TerraceHousing_Lit", 2.0f, 3.0f},
-	{{-18.0f, -10.0f}, "CITY_02_RoundClinic_Unpowered", "CITY_02_RoundClinic_Lit", 2.0f, 2.0f},
+	{{-8.0f, -9.0f}, "CITY_01_TerraceHousing_Unpowered", "CITY_01_TerraceHousing_Lit", 2.0f, 3.0f},
+	{{-25.0f, -10.0f}, "CITY_02_RoundClinic_Unpowered", "CITY_02_RoundClinic_Lit", 2.0f, 2.0f},
 	{{-7.0f, 5.0f}, "CITY_03_SkybridgeOffices_Unpowered", "CITY_03_SkybridgeOffices_Lit", 2.0f, 2.0f},
-	{{-15.0f, 19.0f}, "CITY_04_PowerPlant_Unpowered", "CITY_04_PowerPlant_Lit", 2.0f, 2.0f},
-	{{16.0f, -4.0f}, "CITY_05_CommsTower_Unpowered", "CITY_05_CommsTower_Lit", 2.0f, 3.0f}
+	{{-26.0f, 16.0f}, "CITY_04_PowerPlant_Unpowered", "CITY_04_PowerPlant_Lit", 2.0f, 2.0f},
+	{{15.0f, -4.0f}, "CITY_05_CommsTower_Unpowered", "CITY_05_CommsTower_Lit", 2.0f, 3.0f}
 };
 
 struct NoctisTreePlacement
@@ -71,10 +71,10 @@ bool IsNoctisUrban(float x, float y)
 	return x >= -19.0f && y >= -17.0f;
 }
 
-const WorldPoint TerminalPosition = {-16.0f, -15.0f};
+const WorldPoint TerminalPosition = {-16.0f, -12.0f};
 const WorldPoint TutorialRecordPositions[] = {
 	{10.0f, -13.0f}, {-11.0f, 12.0f}, {12.0f, 10.0f}};
-const WorldPoint SignalPosition = {-9.0f, 13.0f};
+const WorldPoint SignalPosition = {-12.0f, 16.0f};
 const WorldPoint CorePosition = {16.0f, 15.0f};
 const WorldPoint CockpitPosition = {-16.0f, 15.0f};
 const WorldPoint TutorialPersonalShipDockPosition = {-28.0f, -28.0f};
@@ -2581,6 +2581,24 @@ Actor* Game::CreateSceneActor(const std::string& name,
 	transform.y = y;
 	transform.height = height;
 	actor->SetLayer(layer);
+	// A diagonal street can be in front of one side of a building even
+	// when its depth is less than that of the building's nearest corner.
+	if (m_Mode == OnFoot && m_CurrentShip == 0 && layer == 1 && sortOrder == x + y)
+	{
+		for (const NoctisBuilding& building : NoctisBuildings)
+		{
+			const Obstacle bounds = BuildMeshCollision(building.center.x, building.center.y,
+				building.unpoweredMesh, NoctisBuildingScale, 0.0f,
+				building.halfWidth, building.halfHeight);
+			const float entry = std::max(bounds.x - bounds.halfWidth - x,
+				bounds.y - bounds.halfHeight - y);
+			const float exit = std::min(bounds.x + bounds.halfWidth - x,
+				bounds.y + bounds.halfHeight - y);
+			const float buildingOrder = bounds.x + bounds.y + bounds.halfWidth + bounds.halfHeight;
+			if (entry <= exit && exit < 0.0f)
+				sortOrder = std::max(sortOrder, buildingOrder + 0.001f);
+		}
+	}
 	actor->SetSortOrder(sortOrder);
 	actor->SetRenderFunction(renderFunction);
 	if (m_Mode == OnFoot || m_Mode == FirstLevel)
@@ -2935,6 +2953,65 @@ void Game::RenderInterior()
 		m_SceneGraph.TransformTimeMs(),
 		m_SceneGraph.SortTimeMs(),
 		m_SceneGraph.ActorRenderTimeMs());
+
+	if (m_CurrentShip == 0)
+	{
+		auto outline = [this](const WorldPoint& point, float width, float height,
+			float red, float green, float blue)
+		{
+			const ScreenPoint screen = WorldToScreen(point.x, point.y, height * 0.5f);
+			if (std::fabs(screen.x) > m_Renderer->Width() * 0.5f + width ||
+				std::fabs(screen.y) > m_Renderer->Height() * 0.5f + height)
+				return;
+			for (const NoctisBuilding& building : NoctisBuildings)
+			{
+				const Obstacle bounds = BuildMeshCollision(building.center.x, building.center.y,
+					building.unpoweredMesh, NoctisBuildingScale, 0.0f,
+					building.halfWidth, building.halfHeight);
+				const float entry = std::max(bounds.x - bounds.halfWidth - point.x,
+					bounds.y - bounds.halfHeight - point.y);
+				const float exit = std::min(bounds.x + bounds.halfWidth - point.x,
+					bounds.y + bounds.halfHeight - point.y);
+				// Follow the view ray from the middle of the target through
+				// the building footprint. A forward step rises by TileHeight.
+				const float roofHeight = NoctisBuildingScale *
+					m_ModelLibrary.GetGroundedMeshHeight(building.unpoweredMesh, 62.0f / NoctisBuildingScale);
+				if (entry > exit || exit <= 0.0f ||
+					height * 0.5f + std::max(0.0f, entry) * TileHeight > roofHeight)
+					continue;
+				for (int i = 0; i < 32; ++i)
+				{
+					const float angle = 2.0f * Pi * i / 32.0f;
+					m_Renderer->DrawRect(screen.x + std::cos(angle) * width * 0.5f,
+						screen.y + std::sin(angle) * height * 0.5f,
+						2.6f, 2.6f, red, green, blue, 0.9f);
+				}
+				return;
+			}
+		};
+		if (m_PlayerHealth > 0.0f)
+			outline(m_Player, 22.0f, 38.0f, 0.25f, 0.70f, 1.0f);
+		for (const NeutralNpc& npc : m_NeutralNpcs)
+			if (!npc.dead && npc.health > 0.0f)
+				outline(npc.position, 22.0f, 38.0f, 1.0f, 1.0f, 1.0f);
+		for (const LevelSurvivor& npc : m_TutorialSurvivors)
+			if (npc.health > 0.0f)
+				outline(npc.position, 22.0f, 38.0f, 1.0f,
+					npc.confused ? 0.22f : 1.0f, npc.confused ? 0.22f : 1.0f);
+		for (const Enemy& enemy : m_Enemies)
+			if (enemy.active && enemy.health > 0)
+				outline(enemy.position, 36.0f, 24.0f, 0.78f, 0.34f, 1.0f);
+		for (const InteriorPropPlacement& prop : m_TutorialInteriorProps)
+			outline(prop.position, 26.0f, 24.0f, 1.0f, 0.87f, 0.24f);
+		for (const WorldPoint& record : TutorialRecordPositions)
+			outline(record, 19.0f, 16.0f, 1.0f, 0.87f, 0.24f);
+		outline(TerminalPosition, 28.0f, 30.0f, 1.0f, 0.87f, 0.24f);
+		outline(CockpitPosition, 36.0f, 34.0f, 1.0f, 0.87f, 0.24f);
+		if (!m_CoreRecovered)
+			outline(CorePosition, 22.0f, 24.0f, 1.0f, 0.87f, 0.24f);
+		if (m_CoreRecovered && !m_SignalChecked)
+			outline(SignalPosition, 22.0f, 24.0f, 1.0f, 0.87f, 0.24f);
+	}
 }
 
 void Game::SetDialogue(

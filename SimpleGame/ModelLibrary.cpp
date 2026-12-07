@@ -263,6 +263,12 @@ void ModelLibrary::PrecacheMesh(const std::string& meshName,
 		rotateAroundVisualCenter);
 }
 
+float ModelLibrary::GetGroundedMeshHeight(const std::string& meshName, float fallback) const
+{
+	const auto bounds = m_MeshBounds.find(meshName);
+	return bounds == m_MeshBounds.end() ? fallback : bounds->second.visualCenterHeight * 2.0f;
+}
+
 bool ModelLibrary::GetMeshHalfExtents(const std::string& meshName,
 	float rotation,
 	float& halfWidth,
