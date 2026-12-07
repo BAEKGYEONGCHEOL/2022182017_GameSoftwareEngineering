@@ -181,6 +181,17 @@ const WorldPoint FirstLevelPersonalShipCockpitPosition = {-57.0f, -54.0f};
 const WorldPoint NoctisSpacePosition = {0.0f, 0.0f};
 const WorldPoint ErebusSpacePosition = {0.0f, 650.0f};
 const WorldPoint StationSpacePosition = {420.0f, 340.0f};
+// Campaign region IDs are shared by travel, landing, and quest progression.
+const struct CampaignPlanetVisual
+{
+	const char* mesh;
+	float scale;
+} CampaignPlanets[] = {
+	{"PLANET_noctis", 42.0f}, {"PLANET_erebus", 50.0f},
+	{"PLANET_galactic_center", 56.0f}, {"PLANET_asterion", 50.0f},
+	{"PLANET_vesper", 44.0f}, {"PLANET_helios", 46.0f}
+};
+const float CampaignPlanetHeightScale = 0.70710678f;
 const WorldPoint FirstLevelWeaponPosition = {-1.5f, 0.0f};
 const WorldPoint SpaceBoundaryCenter = {0.0f, 325.0f};
 const float SpaceBoundaryHalfWidth = 620.0f;
@@ -806,6 +817,8 @@ void Game::MouseButton(int button, int state)
 
 void Game::PrecacheGameplayMeshes()
 {
+	for (const CampaignPlanetVisual& planet : CampaignPlanets)
+		m_ModelLibrary.PrecacheMesh(planet.mesh, planet.scale, 0.0f, 0.0f, CampaignPlanetHeightScale);
 	for (const NoctisTreePlacement& tree : NoctisTrees)
 		m_ModelLibrary.PrecacheMesh(tree.mesh, tree.scale, tree.yaw);
 	for (const NoctisBuilding& building : NoctisBuildings)
@@ -3494,11 +3507,15 @@ void Game::RenderSpace()
 			m_Renderer->DrawDiamond(
 				fixedX, fixedY, 125.0f, 58.0f, 0.08f, 0.34f, 0.46f, beaconPulse);
 		}
-		const char* planetMeshes[] = {"PLANET_noctis", "PLANET_erebus",
-			"PLANET_galactic_center", "PLANET_asterion", "PLANET_vesper", "PLANET_helios"};
-		const float planetScales[] = {42.0f, 50.0f, 56.0f, 50.0f, 44.0f, 46.0f};
-		m_ModelLibrary.DrawMesh(m_Renderer, planetMeshes[fixedShipIndex], fixedX, fixedY,
-			planetScales[fixedShipIndex], 0.0f, 0.0f, 0.70710678f);
+		const CampaignPlanetVisual& planet = CampaignPlanets[fixedShipIndex];
+		float halfWidth = 0.0f, halfHeight = 0.0f;
+		const bool hasMesh = m_ModelLibrary.GetMeshHalfExtents(planet.mesh, 0.0f, halfWidth, halfHeight);
+		if (hasMesh)
+			m_ModelLibrary.DrawMesh(m_Renderer, planet.mesh, fixedX, fixedY,
+				planet.scale, 0.0f, 0.0f, CampaignPlanetHeightScale);
+		else
+			m_Renderer->DrawEllipse(fixedX, fixedY + planet.scale, planet.scale * 2.0f,
+				planet.scale * 2.0f, 0.24f, 0.46f, 0.58f, 1.0f);
 		m_Renderer->DrawString(
 			fixedX - 54.0f, fixedY + 104.0f, FixedShipName(fixedShipIndex), 0.48f, 0.90f, 0.94f, 1.0f);
 	}
