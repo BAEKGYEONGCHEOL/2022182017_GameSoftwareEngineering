@@ -72,6 +72,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	bool cacheStaticProjection =
 		meshName.compare(0, 5, "ship_") == 0 ||
 		meshName.compare(0, 5, "CITY_") == 0 ||
+		meshName.compare(0, 5, "TREE_") == 0 ||
 		cacheReplacementProjection || flattenedCorpse || fixedLevelCorpse ||
 		sharedCharacterPose;
 	if (cacheStaticProjection)
@@ -436,8 +437,10 @@ bool ModelLibrary::LoadMeshFile(const char* path)
 				maximumZ = std::max(maximumZ, triangle.positions[vertex * 3 + 2]);
 			}
 		}
-		const float centerX = preserveModelOrigin ? 0.0f : (minimumX + maximumX) * 0.5f;
-		const float centerY = preserveModelOrigin ? 0.0f : (minimumY + maximumY) * 0.5f;
+		const bool preserveGroundPivot = preserveModelOrigin ||
+			meshEntry.first.compare(0, 5, "TREE_") == 0;
+		const float centerX = preserveGroundPivot ? 0.0f : (minimumX + maximumX) * 0.5f;
+		const float centerY = preserveGroundPivot ? 0.0f : (minimumY + maximumY) * 0.5f;
 		const float baseZ = preserveModelOrigin ? 0.0f : minimumZ;
 		m_MeshBounds[meshEntry.first] = {
 			std::max(std::fabs(minimumX - centerX), std::fabs(maximumX - centerX)),

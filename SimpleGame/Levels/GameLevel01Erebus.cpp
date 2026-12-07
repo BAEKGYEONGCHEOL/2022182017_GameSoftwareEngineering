@@ -680,6 +680,32 @@ void Game::GenerateFirstLevel()
 			m_LevelInteriorProps.push_back(prop);
 		}
 	}
+	// Keep buildings away from crossing axes and combat spawns in the room center.
+	const char* streetBuildings[] = {
+		"CITY_01_TerraceHousing_Burning",
+		"CITY_02_RoundClinic_Collapsed",
+		"CITY_03_SkybridgeOffices_Burning",
+		"CITY_04_PowerPlant_Unpowered",
+		"CITY_05_CommsTower_Collapsed"
+	};
+	const int streetBuildingCount = sizeof(streetBuildings) / sizeof(streetBuildings[0]);
+	for (int start = 0; start < static_cast<int>(rooms.size()); start += roomCount)
+	{
+		const int district = start / roomCount;
+		const Room& room = rooms[start + 18];
+		const WorldPoint position = toWorld(room, 3.1f, -3.1f);
+		const char* mesh = streetBuildings[district % streetBuildingCount];
+		const float scale = 15.0f;
+		float meshHalfWidth = 0.0f;
+		float meshHalfHeight = 0.0f;
+		if (!m_ModelLibrary.GetMeshHalfExtents(mesh, 0.0f, meshHalfWidth, meshHalfHeight))
+			continue;
+		const Obstacle footprint = BuildMeshCollision(
+			position.x, position.y, mesh, scale, 0.0f, 1.4f, 1.1f);
+		const float clearance = std::max(footprint.halfWidth, footprint.halfHeight) + 0.35f;
+		if (IsFirstLevelAreaWalkable(position.x, position.y, clearance))
+			m_LevelInteriorProps.push_back({position, mesh, scale, 0.0f, 1.4f, 1.1f});
+	}
 	AssignSurvivorSquads(m_LevelSurvivors);
 	RebuildMonitoringMapCache();
 }

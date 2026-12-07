@@ -43,6 +43,29 @@ const NoctisBuilding NoctisBuildings[] = {
 	{{16.0f, -4.0f}, "CITY_05_CommsTower_Unpowered", "CITY_05_CommsTower_Lit", 2.0f, 3.0f}
 };
 
+struct NoctisTreePlacement
+{
+	WorldPoint position;
+	const char* mesh;
+	float scale;
+};
+
+const NoctisTreePlacement NoctisTrees[] = {
+	{{-32.0f, -23.0f}, "TREE_01_Umbrella_Living", 17.0f},
+	{{-28.0f, -22.0f}, "TREE_03_RoundCrown_Living", 16.0f},
+	{{-31.0f, -18.0f}, "TREE_02_Columnar_Living", 17.0f},
+	{{-27.0f, -17.0f}, "TREE_04_OpenCrown_Living", 18.0f},
+	{{-30.0f, -13.0f}, "TREE_05_Weeping_Living", 15.0f},
+	{{-24.0f, -12.0f}, "TREE_03_RoundCrown_Living", 16.0f},
+	{{-18.0f, -24.0f}, "TREE_02_Columnar_Living", 17.0f},
+	{{-16.0f, -21.0f}, "TREE_01_Umbrella_Living", 17.0f},
+	{{-12.0f, -23.0f}, "TREE_04_OpenCrown_Living", 18.0f},
+	{{-21.0f, -8.0f}, "TREE_05_Weeping_Living", 15.0f},
+	{{-24.0f, -4.0f}, "TREE_04_OpenCrown_Living", 18.0f},
+	{{-22.0f, 3.0f}, "TREE_02_Columnar_Living", 17.0f}
+};
+const float NoctisTreeTrunkRadius = 0.26f;
+
 bool IsNoctisUrban(float x, float y)
 {
 	return x >= -19.0f && y >= -17.0f;
@@ -1619,6 +1642,14 @@ bool Game::IsBlockedByInteriorFixture(
 
 	if (!firstLevel)
 	{
+		for (const NoctisTreePlacement& tree : NoctisTrees)
+		{
+			const float dx = x - tree.position.x;
+			const float dy = y - tree.position.y;
+			const float clearance = radius + NoctisTreeTrunkRadius;
+			if (dx * dx + dy * dy < clearance * clearance)
+				return true;
+		}
 		for (const NoctisBuilding& building : NoctisBuildings)
 		{
 			const Obstacle footprint = BuildMeshCollision(building.center.x, building.center.y,
@@ -2631,25 +2662,27 @@ void Game::RenderInterior()
 				m_Renderer->DrawQuad(a, b, c, d, 0.24f, 0.27f, 0.29f, 1.0f);
 			});
 	}
-	for (int y = -32; y <= 20; y += 4)
+	for (const NoctisTreePlacement& placement : NoctisTrees)
 	{
-		for (int x = -32; x <= 20; x += 4)
+		const WorldPoint position = placement.position;
+		CreateSceneActor("NoctisTree", position.x, position.y, 0.0f, 1,
+			position.x + position.y, [this, placement](const ActorTransform& transform)
 		{
-			if (IsNoctisUrban(static_cast<float>(x), static_cast<float>(y)) ||
-				((x <= -24 && y <= -24) || (x >= -24 && x <= -20 && y <= -14)))
-				continue;
-			CreateSceneActor("NoctisTree", static_cast<float>(x), static_cast<float>(y),
-				0.0f, 1, static_cast<float>(x + y),
-				[this](const ActorTransform& transform)
-				{
-					const ScreenPoint tree = WorldToScreen(transform.x, transform.y);
-					m_Renderer->DrawSoftShadow(tree.x, tree.y, 43.0f, 16.0f, 0.62f);
-					m_Renderer->DrawRect(tree.x, tree.y + 14.0f,
-						8.0f, 30.0f, 0.24f, 0.15f, 0.09f, 1.0f);
-					m_Renderer->DrawDiamond(tree.x, tree.y + 43.0f,
-						56.0f, 63.0f, 0.10f, 0.30f, 0.13f, 1.0f);
-				});
-		}
+			const ScreenPoint ground = WorldToScreen(transform.x, transform.y);
+			m_Renderer->DrawSoftShadow(ground.x, ground.y, 44.0f, 17.0f, 0.62f);
+			float halfWidth = 0.0f;
+			float halfHeight = 0.0f;
+			if (m_ModelLibrary.GetMeshHalfExtents(placement.mesh, 0.0f, halfWidth, halfHeight))
+				m_ModelLibrary.DrawMesh(
+					m_Renderer, placement.mesh, ground.x, ground.y, placement.scale);
+			else
+			{
+				m_Renderer->DrawRect(ground.x, ground.y + 14.0f,
+					8.0f, 30.0f, 0.24f, 0.15f, 0.09f, 1.0f);
+				m_Renderer->DrawDiamond(ground.x, ground.y + 43.0f,
+					56.0f, 63.0f, 0.10f, 0.30f, 0.13f, 1.0f);
+			}
+		});
 	}
 	CreateInteriorPropActors(m_TutorialInteriorProps);
 	CreatePersonalShipInteriorActors(TutorialPersonalShipDockPosition);
@@ -4348,14 +4381,25 @@ void Game::RenderGameplayMinimap()
 
 	const int centerTileX = static_cast<int>(std::floor(m_Player.x + 0.5f));
 	const int centerTileY = static_cast<int>(std::floor(m_Player.y + 0.5f));
-	Obstacle footprints[sizeof(NoctisBuildings) / sizeof(NoctisBuildings[0])] = {};
-	size_t footprintCount = 0;
+	std::vector<Obstacle> footprints;
 	if (!erebus)
 	{
 		for (const NoctisBuilding& building : NoctisBuildings)
-			footprints[footprintCount++] = BuildMeshCollision(building.center.x, building.center.y,
+			footprints.push_back(BuildMeshCollision(building.center.x, building.center.y,
 				m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh,
-				NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
+				NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight));
+	}
+	else
+	{
+		for (const InteriorPropPlacement& prop : m_LevelInteriorProps)
+		{
+			if (prop.meshName.compare(0, 5, "CITY_") != 0 ||
+				std::fabs(prop.position.x - m_Player.x) > radius + 3.0f ||
+				std::fabs(prop.position.y - m_Player.y) > radius + 3.0f)
+				continue;
+			footprints.push_back(BuildMeshCollision(prop.position.x, prop.position.y,
+				prop.meshName, prop.scale, prop.rotation, prop.halfWidth, prop.halfHeight));
+		}
 	}
 	for (int y = centerTileY - radius; y <= centerTileY + radius; ++y)
 	{
@@ -4370,9 +4414,8 @@ void Game::RenderGameplayMinimap()
 				continue;
 
 			bool buildingTile = false;
-			for (size_t index = 0; index < footprintCount; ++index)
+			for (const Obstacle& footprint : footprints)
 			{
-				const Obstacle& footprint = footprints[index];
 				if (std::fabs(x - footprint.x) <= footprint.halfWidth &&
 					std::fabs(y - footprint.y) <= footprint.halfHeight)
 				{

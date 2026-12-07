@@ -1,4 +1,4 @@
-"""Export Noctis building variants from the opened Blender asset library."""
+"""Export planetary buildings and trees from the authored Blender libraries."""
 
 from pathlib import Path
 
@@ -8,15 +8,19 @@ import bpy
 def main():
     root = Path(__file__).resolve().parents[2]
     destination = root / "SimpleGame" / "Data" / "PlanetaryCityMeshes.txt"
-    collections = [
+    buildings = [
         collection for collection in bpy.data.collections
         if collection.name.startswith("CITY_")
-        and collection.name.endswith(("_Lit", "_Unpowered"))
     ]
-    if len(collections) != 10:
-        raise RuntimeError(f"Expected ten Noctis building variants, found {len(collections)}")
+    tree_library = root / "Resource" / "Libraries" / "PlanetaryCity_Trees.blend"
+    with bpy.data.libraries.load(str(tree_library)) as (source, target):
+        target.collections = [name for name in source.collections if name.startswith("TREE_")]
+    trees = target.collections
+    if len(buildings) != 20 or len(trees) != 10 or any(tree is None for tree in trees):
+        raise RuntimeError("Expected 20 building variants and 10 tree variants")
+    collections = buildings + trees
 
-    lines = ["# Grounded Blender meshes for Noctis"]
+    lines = ["# Grounded Blender meshes for planetary buildings and trees"]
     for collection in sorted(collections, key=lambda item: item.name):
         lines.append(f"mesh {collection.name}")
         for source in sorted(collection.objects, key=lambda item: item.name):
@@ -32,7 +36,7 @@ def main():
                 rgb = " ".join(f"{value:.4f}" for value in color)
                 lines.append(f"tri {values} {rgb}")
     destination.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"Exported {len(collections)} buildings to {destination}")
+    print(f"Exported {len(collections)} assets to {destination}")
 
 
 if __name__ == "__main__":
