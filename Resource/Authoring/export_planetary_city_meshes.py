@@ -20,8 +20,8 @@ def main():
     with bpy.data.libraries.load(str(tree_library)) as (source, target):
         target.collections = [name for name in source.collections if name.startswith("TREE_")]
     trees = target.collections
-    if len(buildings) != 20 or len(trees) != 10 or any(tree is None for tree in trees):
-        raise RuntimeError("Expected 20 building variants and 10 tree variants")
+    if len(buildings) != 24 or len(trees) != 10 or any(tree is None for tree in trees):
+        raise RuntimeError("Expected 24 building variants and 10 tree variants")
     collections = buildings + trees
 
     lines = ["# Grounded Blender meshes for planetary buildings and trees"]

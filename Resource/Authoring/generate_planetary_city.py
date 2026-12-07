@@ -17,8 +17,13 @@ PALETTE = (
     ('CyanGlass', (.045, .64, .85), 2),
     ('AmberGlass', (.96, .45, .10), 2),
     ('Soot', (.039, .035, .033), 0),
+    ('FlameOrange', (1, .16, .012), 3),
+    ('FlameGold', (1, .57, .045), 4),
+    ('Smoke', (.055, .049, .047), 0),
+    ('StandbyAmber', (.68, .28, .035), 0),
 )
-FAMILIES = ('TerraceHousing', 'RoundClinic', 'SkybridgeOffices', 'PowerPlant', 'CommsTower')
+FAMILIES = ('TerraceHousing', 'RoundClinic', 'SkybridgeOffices', 'PowerPlant', 'CommsTower',
+            'PowerRelay')
 STATES = ('Lit', 'Burning', 'Collapsed', 'Unpowered')
 BUILDING_SCALE = 4.0
 
@@ -198,6 +203,71 @@ def building(family, state):
     return g
 
 
+def power_relay(state):
+    g = Geometry()
+    collapsed = state == 'Collapsed'
+    powered = state in ('Lit', 'Burning')
+    glass = 4 if powered else 3
+    g.loft(0, 0, [(0, 2.25, 1.7, 0, 0), (.62, 2.05, 1.58, 0, 0)], 1, 8)
+    for z, width, depth in ((.62, 1.95, 1.45), (1.12, 1.73, 1.29)):
+        g.loft(-.32 if collapsed else 0, 0,
+               [(z, width, depth, 0, 0), (z+.08, width*.94, depth*.94, 0, 0),
+                (z+.37, width*.94, depth*.94, 0, 0), (z+.46, width, depth, 0, 0)],
+               0, 8, window_slot=lambda side: glass,
+               crown_offsets=[0, -.08, -.02, .22, .09, .24, .03, -.06] if collapsed else None)
+    # Rim segments leave a visible socket even when the cartridge is absent.
+    for i in range(8):
+        if collapsed and i in (0, 1, 7):
+            continue
+        angle = i * math.tau / 8
+        g.box(.73*math.cos(angle), .73*math.sin(angle), 1.58, .21, .57, .19, 2,
+              (0, 0, angle))
+    if powered:
+        g.loft(0, 0, [(1.58, .49, .46, 0, 0), (1.96, .44, .42, 0, 0),
+                      (2.07, .31, .29, 0, 0)], 1, 8)
+        g.loft(0, 0, [(1.65, .495, .465, 0, 0), (1.81, .475, .445, 0, 0)], 4, 8)
+    g.box(0, -1.67, 0, .86, .51, .68, 1)
+    g.box(0, -1.77, .68, .48, .26, .06, glass if powered else 10)
+    g.box(-1.13, -.64, 1.60, .12, .12, .22, glass if powered else 10)
+    for side in (-1, 1):
+        for i in range(4):
+            x = side * (1.87 + i*.19)
+            if collapsed and side == 1:
+                g.box(x, .15+i*.23, 0, .38, .70, .18, 2, (0, 0, .31*i))
+            else:
+                g.loft(x, .12, [(0, .08, .61, 0, 0), (1.17, .08, .48, 0, .08),
+                                 (1.42, .065, .33, 0, .13)], 2)
+    for i in range(3):
+        x = .72 + .25*i
+        length = .8 if collapsed else 1.44 + .12*i
+        y = -1.48 - length*.5
+        g.box(x, y, 0, .18, length, .15, 1, (0, 0, .12*i if collapsed else 0))
+        if powered:
+            g.box(x, y, .15, .055, length*.84, .023, glass)
+    rng = random.Random(806)
+    if collapsed:
+        for i in range(19):
+            x, y = rng.uniform(.65, 2.75), rng.uniform(-2.95, 1.55)
+            r = rng.uniform(.09, .28)
+            g.loft(x, y, [(0, r, r*.68, 0, 0), (r*.8, r*.52, r*.42, .05, .02)],
+                   i % 3, 3 + i % 3, (0, 0, rng.uniform(-3, 3)))
+    if state == 'Burning':
+        for x, y, z, height in ((2.0, .3, .4, 2.55), (2.27, -.4, .1, 2.24),
+                                (1.54, -.67, 1.18, 1.73), (.93, -1.02, 1.54, 1.4),
+                                (.78, -2.46, .16, 1.28), (1.24, -2.72, .16, .89)):
+            g.loft(x, y, [(z, .31, .24, 0, 0), (z+height*.48, .22, .19, .08, .04),
+                          (z+height, .025, .02, .27, .09)], 7, 6)
+            g.loft(x, y-.17, [(z, .15, .11, 0, 0),
+                              (z+height*.65, .018, .02, .11, 0)], 8, 5)
+        for i in range(5):
+            z = 2.45 + i*.31
+            r = .27 + i*.09
+            g.loft(2.15+i*.19, .42, [(z, r*.62, r*.6, 0, 0),
+                                     (z+r*.45, r, r*.83, .07, .03),
+                                     (z+r, r*.63, r*.58, .15, .09)], 9, 7)
+    return g
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.save_version = 0
@@ -217,8 +287,8 @@ def main():
         for j, state in enumerate(STATES):
             name = f'CITY_{i+1:02d}_{family}_{state}'
             asset = bpy.data.collections.new(name)
-            g = building(i,state)
-            if state == 'Unpowered':
+            g = power_relay(state) if family == 'PowerRelay' else building(i,state)
+            if state == 'Unpowered' and family != 'PowerRelay':
                 powered = building(i, 'Lit')
                 assert g.vertices == powered.vertices and g.faces == powered.faces
                 g.slots = [3 if slot in (4, 5) else slot for slot in g.slots]
@@ -232,16 +302,17 @@ def main():
             instance = bpy.data.objects.new(name+'_Preview',None)
             instance.instance_type = 'COLLECTION'
             instance.instance_collection = asset
-            instance.location = Vector(((i-2)*7.4,(1.5-j)*12,0)) * BUILDING_SCALE
+            instance.location = Vector(((i-2.5)*7.4,(1.5-j)*12,0)) * BUILDING_SCALE
             scene.collection.objects.link(instance)
-    assert sum(o.type == 'MESH' and o.asset_data is not None for o in bpy.data.objects) == 20
+    assert sum(o.type == 'MESH' and o.asset_data is not None
+               for o in bpy.data.objects) == len(FAMILIES) * len(STATES)
     scene.world = bpy.data.worlds.new('Studio')
     scene.world.color = (.12,.12,.12)
     bpy.ops.object.camera_add(location=Vector((12,-42,52)) * BUILDING_SCALE)
     cam = bpy.context.object
     cam.rotation_euler = (Vector((0,0,2.6)) * BUILDING_SCALE - cam.location).to_track_quat('-Z','Y').to_euler()
     cam.data.type = 'ORTHO'
-    cam.data.ortho_scale = 49 * BUILDING_SCALE
+    cam.data.ortho_scale = 57 * BUILDING_SCALE
     cam.data.clip_end *= BUILDING_SCALE
     scene.camera = cam
     for location, power, size in [((-12,-12,24),6500,18),((13,12,23),5500,15)]:
