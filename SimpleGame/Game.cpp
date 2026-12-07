@@ -894,8 +894,6 @@ void Game::PrecacheGameplayMeshes()
 	m_ModelLibrary.PrecacheMesh("replacement_warning_effect", 24.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_cockpit_status_active", 34.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_cockpit_status_infected", 34.0f);
-	m_ModelLibrary.PrecacheMesh("replacement_space_backdrop_a", 78.0f);
-	m_ModelLibrary.PrecacheMesh("replacement_space_backdrop_b", 70.0f);
 	m_ModelLibrary.PrecacheMesh("humanoid_soldier", 18.0f, 1.57f);
 }
 
@@ -2057,26 +2055,6 @@ void Game::UpdateShip(float deltaSeconds)
 		break;
 	}
 
-	const WorldPoint debris[] = {
-		{-90.0f, 170.0f},
-		{85.0f, 290.0f},
-		{-70.0f, 410.0f},
-		{55.0f, 520.0f},
-		{-180.0f, 345.0f},
-		{175.0f, 465.0f}};
-	for (int i = 0; i < 6; ++i)
-	{
-		float distance = DistanceToSegment(debris[i], m_PreviousShipPosition, m_ShipPosition);
-		if (distance < 34.0f && m_DamageCooldown <= 0.0f)
-		{
-			m_ShipVelocity.x *= -0.4f;
-			m_ShipVelocity.y *= -0.4f;
-			m_ShipHealth = std::max(20.0f, m_ShipHealth - 15.0f);
-			m_DamageCooldown = 0.8f;
-			m_ShipImpactFlash = 0.35f;
-			SetMessage(L"선체가 충돌했습니다. 항로를 수정하십시오.", 1.5f);
-		}
-	}
 	const WorldPoint destination = FixedShipPosition(m_TravelDestinationShip);
 	float destinationDistance =
 		Length(m_ShipPosition.x - destination.x, m_ShipPosition.y - destination.y);
@@ -3430,21 +3408,6 @@ void Game::RenderSpace()
 	int width = m_Renderer->Width();
 	int height = m_Renderer->Height();
 	m_Renderer->DrawSpaceBackground(m_TotalTime, m_ShipPosition.x, m_ShipPosition.y);
-	m_ModelLibrary.DrawMesh(m_Renderer,
-		"replacement_space_backdrop_a",
-		width * 0.33f,
-		height * 0.31f,
-		78.0f,
-		0.0f,
-		m_TotalTime * 0.015f);
-	m_ModelLibrary.DrawMesh(m_Renderer,
-		"replacement_space_backdrop_b",
-		width * 0.43f,
-		height * 0.37f,
-		70.0f,
-		0.0f,
-		-m_TotalTime * 0.012f);
-
 	const WorldPoint boundaryWorld[] = {{SpaceBoundaryCenter.x, SpaceBoundaryCenter.y - SpaceBoundaryHalfHeight},
 		{SpaceBoundaryCenter.x + SpaceBoundaryHalfWidth, SpaceBoundaryCenter.y},
 		{SpaceBoundaryCenter.x, SpaceBoundaryCenter.y + SpaceBoundaryHalfHeight},
@@ -3474,41 +3437,6 @@ void Game::RenderSpace()
 			0.50f);
 	}
 
-	const WorldPoint debris[] = {
-		{-90.0f, 170.0f},
-		{85.0f, 290.0f},
-		{-70.0f, 410.0f},
-		{55.0f, 520.0f},
-		{-180.0f, 345.0f},
-		{175.0f, 465.0f}};
-	for (int i = 0; i < 6; ++i)
-	{
-		const int debrisIndex = i;
-		CreateSceneActor("SpaceDebris",
-			debris[i].x,
-			debris[i].y,
-			0.0f,
-			1,
-			debris[i].y,
-			[this, debrisIndex](const ActorTransform& transform)
-			{
-				float x = (transform.x - m_ShipPosition.x) * 0.72f;
-				float y = (transform.y - m_ShipPosition.y) * 0.72f;
-				const char* debrisMeshes[] = {"replacement_debris_hull",
-					"replacement_debris_engine",
-					"replacement_debris_antenna",
-					"replacement_debris_cargo",
-					"replacement_debris_solar",
-					"replacement_debris_infected"};
-				m_ModelLibrary.DrawMesh(m_Renderer,
-					debrisMeshes[debrisIndex],
-					x,
-					y,
-					34.0f,
-					0.0f,
-					m_TotalTime * (0.08f + debrisIndex * 0.025f));
-			});
-	}
 	for (size_t i = 0; i < m_Asteroids.size(); ++i)
 	{
 		const Asteroid asteroid = m_Asteroids[i];
