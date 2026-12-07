@@ -1,6 +1,7 @@
 """Build the standalone planetary city asset library and its contact sheet."""
 import math
 import random
+import sys
 from pathlib import Path
 
 import bpy
@@ -204,7 +205,8 @@ def main():
     scene.render.resolution_percentage = 100
     scene.render.filepath = str(ROOT/'Previews'/'PlanetaryCity_BuildingAssets.png')
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'Libraries'/'PlanetaryCity_Buildings.blend'), compress=True)
-    bpy.ops.render.render(write_still=True)
+    if '--skip-preview' not in sys.argv:
+        bpy.ops.render.render(write_still=True)
 
 
 if __name__ == '__main__':

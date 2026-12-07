@@ -14,6 +14,10 @@
 
 ## Libraries
 
+Window geometry is part of each building mesh. Unpowered and collapsed variants use non-emissive dark glass.
+
+In the game renderer, camera-facing building and tree triangles have negative signed area after isometric projection. The renderer keeps those faces and sorts them from far to near using camera depth.
+
 - `DarkSciFi_ModularAssetPack.blend`: complete source and showcase scene.
 - `Libraries/Humanoid_Modular.blend`: human rig, body parts, clothing, equipment, rifle and actions.
 - `Libraries/Void_Quadruped.blend`: quadruped rig, modular parts, actions.

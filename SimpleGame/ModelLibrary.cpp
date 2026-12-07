@@ -194,8 +194,9 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 					(rendered.points[2].y - rendered.points[0].y) -
 				(rendered.points[1].y - rendered.points[0].y) *
 					(rendered.points[2].x - rendered.points[0].x);
-			// Outward planetary faces project counterclockwise in y-up space.
-			if (planetaryMesh ? signedScreenArea <= 0.0001f : signedScreenArea >= -0.0001f)
+			// The projection axes cross toward the far side of the scene.
+			// An outward face toward the viewer therefore has negative area.
+			if (signedScreenArea >= -0.0001f)
 				continue;
 		}
 		const float edgeOneX = rotatedPositions[3] - rotatedPositions[0];
