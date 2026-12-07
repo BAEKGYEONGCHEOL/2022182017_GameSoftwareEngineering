@@ -553,28 +553,9 @@ void Game::GenerateFirstLevel()
 	for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
 		m_LevelEngineActive[engineIndex] = false;
 	m_LevelControlPosition = toWorld(rooms[0], 2.5f, 0.0f);
-	m_LevelInteriorProps = {
-		{toWorld(rooms[1], -3.5f, -3.5f), "ship_prop_cargo", 13.4f, 0.0f, 0.31f, 0.21f},
-		{toWorld(rooms[2], 3.5f, -3.5f), "ship_prop_locker", 9.2f, 0.0f, 0.19f, 0.12f},
-		{toWorld(rooms[5], -3.5f, 3.5f), "ship_prop_workbench", 10.3f, 0.0f, 0.31f, 0.16f},
-		{toWorld(rooms[7], 3.5f, 3.5f), "ship_prop_bunk", 8.6f, 0.0f, 0.28f, 0.13f},
-		{toWorld(rooms[8], -3.5f, -3.5f), "ship_prop_galley", 8.9f, 0.0f, 0.21f, 0.21f},
-		{toWorld(rooms[10], 3.5f, -3.5f), "ship_prop_air_scrubber", 10.3f, 0.0f, 0.25f, 0.17f},
-		{toWorld(rooms[12], -3.5f, 3.5f), "ship_prop_vent", 11.2f, 0.0f, 0.28f, 0.09f},
-		{toWorld(rooms[13], 3.5f, 3.5f), "ship_prop_pipe_rack", 9.1f, 0.0f, 0.28f, 0.07f},
-		{toWorld(rooms[15], 3.5f, -3.5f), "ship_prop_emergency", 9.9f, 0.0f, 0.23f, 0.09f},
-		{toWorld(rooms[17], -3.5f, -3.5f), "ship_prop_shelf", 8.9f, 0.0f, 0.23f, 0.11f},
-		{toWorld(rooms[19], 3.5f, 3.5f), "ship_prop_cable_reel", 22.3f, 0.0f, 0.24f, 0.30f},
-		{toWorld(rooms[21], -3.5f, 3.5f), "ship_prop_ceiling_light", 22.2f, 0.0f, 0.50f, 0.24f},
-	};
+	m_LevelInteriorProps.clear();
 
 	m_Player = {-52.0f, -57.0f};
-	m_LevelCorpses.clear();
-	for (int roomIndex = 1; roomIndex < roomCount; roomIndex += 2)
-	{
-		const float side = (roomIndex & 2) == 0 ? -1.0f : 1.0f;
-		m_LevelCorpses.push_back(toWorld(rooms[roomIndex], side * 1.6f, side));
-	}
 	m_StoryDocuments.clear();
 	m_StoryDocuments.push_back({toWorld(rooms[1], 2.0f, -0.5f), 0, false});
 	m_StoryDocuments.push_back({toWorld(rooms[10], -1.5f, 1.0f), 1, false});
@@ -653,33 +634,10 @@ void Game::GenerateFirstLevel()
 				0.5f, position, confused, confused, {1.0f, 0.0f}, -1});
 		}
 		const Room& serviceRoom = rooms[start + 16];
-		m_LevelInteriorProps.push_back(
-			{toWorld(serviceRoom, -3.5f, 3.5f), "ship_prop_workbench", 10.3f, 0.0f, 0.31f, 0.16f});
-		m_LevelCorpses.push_back(toWorld(rooms[start + 19], -1.6f, -1.0f));
 		if (sector % 8 == 0)
 			m_LevelEnginePositions[4 + sector / 8] = toWorld(serviceRoom, 2.0f, 0.0f);
 	}
 
-	// Furnish corners and leave the room centers and corridor axes open.
-	const int furnishedRooms[] = {0, 2, 5, 9, 13, 18, 20};
-	const int paletteSize = 12;
-	for (int start = 0; start < static_cast<int>(rooms.size()); start += roomCount)
-	{
-		for (const int roomIndex : furnishedRooms)
-		{
-			const Room& room = rooms[start + roomIndex];
-			const int paletteIndex = (roomIndex + 3 * (start / roomCount)) % paletteSize;
-			InteriorPropPlacement prop = m_LevelInteriorProps[paletteIndex];
-			const float side = (paletteIndex % 2 == 0) ? 1.0f : -1.0f;
-			prop.position = toWorld(room,
-				side * (static_cast<float>(room.halfWidth) - 1.5f),
-				-side * (static_cast<float>(room.halfHeight) - 1.5f));
-			if (start == 0 ||
-				!IsFirstLevelAreaWalkable(prop.position.x, prop.position.y, 1.0f))
-				continue;
-			m_LevelInteriorProps.push_back(prop);
-		}
-	}
 	// Keep buildings away from crossing axes and combat spawns in the room center.
 	const char* streetBuildings[] = {
 		"CITY_01_TerraceHousing_Burning",

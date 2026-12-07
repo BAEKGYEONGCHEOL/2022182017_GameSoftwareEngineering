@@ -345,7 +345,6 @@ class Game
 	float m_TotalTime;
 	bool m_PlayerMoving;
 	std::vector<Obstacle> m_Obstacles;
-	std::vector<InteriorPropPlacement> m_TutorialInteriorProps;
 	std::vector<InteriorPropPlacement> m_LevelInteriorProps;
 	std::vector<Enemy> m_Enemies;
 	std::vector<NeutralNpc> m_NeutralNpcs;
@@ -370,7 +369,6 @@ class Game
 	std::vector<int> m_FirstLevelTiles;
 	std::vector<MapVisualTile> m_FirstLevelFloorVisuals;
 	std::vector<WorldPoint> m_FirstLevelWallVisuals;
-	std::vector<WorldPoint> m_LevelCorpses;
 	std::vector<StoryDocument> m_StoryDocuments;
 	std::vector<LevelSurvivor> m_LevelSurvivors;
 	std::vector<MagazinePickup> m_MagazinePickups;

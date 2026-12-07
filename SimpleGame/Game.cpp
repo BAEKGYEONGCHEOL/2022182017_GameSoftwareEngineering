@@ -554,7 +554,6 @@ void Game::Reset()
 	m_FirstLevelTiles.clear();
 	m_FirstLevelFloorVisuals.clear();
 	m_FirstLevelWallVisuals.clear();
-	m_LevelCorpses.clear();
 	m_StoryDocuments.clear();
 	m_LevelSurvivors.clear();
 	m_MagazinePickups.clear();
@@ -579,20 +578,6 @@ void Game::Reset()
 
 	m_Obstacles.clear();
 
-	m_TutorialInteriorProps = {
-		{{-19.0f, -19.0f}, "ship_prop_cargo", 13.4f, 0.0f, 0.31f, 0.21f},
-		{{-7.0f, -19.0f}, "ship_prop_locker", 9.2f, 0.0f, 0.19f, 0.12f},
-		{{-19.0f, -7.0f}, "ship_prop_cable_reel", 22.3f, 0.0f, 0.24f, 0.30f},
-		{{7.0f, -19.0f}, "ship_prop_workbench", 10.3f, 0.0f, 0.31f, 0.16f},
-		{{19.0f, -7.0f}, "ship_prop_bunk", 8.6f, 0.0f, 0.28f, 0.13f},
-		{{19.0f, -19.0f}, "ship_prop_emergency", 9.9f, 0.0f, 0.23f, 0.09f},
-		{{-19.0f, 19.0f}, "ship_prop_galley", 8.9f, 0.0f, 0.21f, 0.21f},
-		{{-7.0f, 19.0f}, "ship_prop_air_scrubber", 10.3f, 0.0f, 0.25f, 0.17f},
-		{{-19.0f, 7.0f}, "ship_prop_shelf", 8.9f, 0.0f, 0.23f, 0.11f},
-		{{7.0f, 19.0f}, "ship_prop_vent", 11.2f, 0.0f, 0.28f, 0.09f},
-		{{19.0f, 19.0f}, "ship_prop_pipe_rack", 9.1f, 0.0f, 0.28f, 0.07f},
-		{{19.0f, 7.0f}, "ship_prop_ceiling_light", 22.2f, 0.0f, 0.50f, 0.24f},
-	};
 	m_LevelInteriorProps.clear();
 
 	m_Enemies.clear();
@@ -1625,9 +1610,7 @@ bool Game::IsBlockedByInteriorProps(float x,
 bool Game::IsBlockedByInteriorFixture(
 	float x, float y, float radius, bool firstLevel) const
 {
-	const std::vector<InteriorPropPlacement>& props =
-		firstLevel ? m_LevelInteriorProps : m_TutorialInteriorProps;
-	if (IsBlockedByInteriorProps(x, y, radius, props))
+	if (firstLevel && IsBlockedByInteriorProps(x, y, radius, m_LevelInteriorProps))
 		return true;
 
 	const WorldPoint dockPosition = firstLevel ?
@@ -2702,7 +2685,6 @@ void Game::RenderInterior()
 			}
 		});
 	}
-	CreateInteriorPropActors(m_TutorialInteriorProps);
 	CreatePersonalShipInteriorActors(TutorialPersonalShipDockPosition);
 	CreateSceneActor("Player",
 		m_Player.x,
@@ -2910,25 +2892,6 @@ void Game::RenderInterior()
 				0.95f);
 		});
 
-	CreateSceneActor("WarningLight",
-		-10.5f,
-		-10.5f,
-		0.0f,
-		1,
-		-21.0f,
-		[this](const ActorTransform& transform)
-		{
-			const ScreenPoint warningLight = WorldToScreen(transform.x, transform.y);
-			const float warningPulse =
-				1.0f + 0.12f * std::sin(m_TotalTime * 4.0f);
-			m_ModelLibrary.DrawMesh(m_Renderer,
-				"replacement_warning_effect",
-				warningLight.x,
-				warningLight.y,
-				24.0f * warningPulse,
-				0.0f,
-				m_TotalTime * 0.22f);
-		});
 
 	for (size_t i = 0; i < m_Projectiles.size(); ++i)
 	{
@@ -3001,8 +2964,6 @@ void Game::RenderInterior()
 		for (const Enemy& enemy : m_Enemies)
 			if (enemy.active && enemy.health > 0)
 				outline(enemy.position, 36.0f, 24.0f, 0.78f, 0.34f, 1.0f);
-		for (const InteriorPropPlacement& prop : m_TutorialInteriorProps)
-			outline(prop.position, 26.0f, 24.0f, 1.0f, 0.87f, 0.24f);
 		for (const WorldPoint& record : TutorialRecordPositions)
 			outline(record, 19.0f, 16.0f, 1.0f, 0.87f, 0.24f);
 		outline(TerminalPosition, 28.0f, 30.0f, 1.0f, 0.87f, 0.24f);
@@ -3838,30 +3799,6 @@ void Game::RenderFirstLevel()
 				enginesActive ? 0.92f : 0.96f,
 				0.96f);
 		});
-
-	for (size_t index = 0; index < m_LevelCorpses.size(); ++index)
-	{
-		const WorldPoint position = m_LevelCorpses[index];
-		const ScreenPoint corpseScreen = WorldToScreen(position.x, position.y);
-		if (std::fabs(corpseScreen.x) > screenWidth * 0.5f + 100.0f ||
-			std::fabs(corpseScreen.y) > screenHeight * 0.5f + 100.0f)
-		{
-			continue;
-		}
-		CreateSceneActor("FallenSoldier",
-			position.x,
-			position.y,
-			0.0f,
-			1,
-			position.x + position.y,
-			[this](const ActorTransform& transform)
-			{
-				ScreenPoint corpse = WorldToScreen(transform.x, transform.y, transform.height);
-				m_Renderer->DrawSoftShadow(corpse.x, corpse.y - 3.0f, 58.0f, 13.0f, 0.82f);
-				m_ModelLibrary.DrawMesh(
-					m_Renderer, "humanoid_soldier_prone", corpse.x, corpse.y, 18.0f, Pi * 0.5f);
-			});
-	}
 
 	for (size_t index = 0; index < m_StoryDocuments.size(); ++index)
 	{
