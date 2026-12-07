@@ -290,7 +290,6 @@ class Game
 	void RenderFirstLevel();
 	void RenderInterface();
 	void RenderGameplayMinimap();
-	void DrawWorldBlock(const Obstacle& obstacle);
 	void DrawCharacter(const WorldPoint& point,
 		float r,
 		float g,

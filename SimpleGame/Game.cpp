@@ -24,12 +24,7 @@ const float ShipMeshYaw = Pi * 0.25f;
 const float ShipUpHeading = Pi * 0.5f;
 const float TileWidth = 64.0f;
 const float TileHeight = 32.0f;
-const float FloorMeshRotation = Pi * 0.25f;
-const float FloorMeshSourceWidthAfterRotation = 1.9f * 1.41421356237f;
-const float FloorMeshScale = (TileWidth - 1.0f) / FloorMeshSourceWidthAfterRotation;
 const float WallMeshScale = (TileWidth - 1.0f) * 0.25f;
-const float WallMeshHeightScale = 1.5f;
-const float WallInteriorInset = 0.04f;
 const WorldPoint TerminalPosition = {-16.0f, -15.0f};
 const WorldPoint TutorialWeaponPosition = {-10.0f, -14.0f};
 const WorldPoint TutorialRecordPositions[] = {
@@ -315,20 +310,6 @@ bool ResolveObstacleMesh(InteriorObjectType type, const char*& meshName, float& 
 	return meshName != NULL;
 }
 
-void BuildPersonalShipFixtures(const WorldPoint& dockPosition, Obstacle* fixtures)
-{
-	fixtures[0] = {dockPosition.x, dockPosition.y, 0.70f, 0.45f, 38.0f,
-		0.08f, 0.36f, 0.46f, ControlConsole};
-	fixtures[1] = {dockPosition.x - 2.6f, dockPosition.y + 1.8f, 0.55f, 0.65f, 42.0f,
-		0.10f, 0.29f, 0.38f, PowerRelay};
-	fixtures[2] = {dockPosition.x + 2.6f, dockPosition.y + 1.8f, 0.55f, 0.65f, 42.0f,
-		0.10f, 0.29f, 0.38f, PowerRelay};
-	fixtures[3] = {dockPosition.x - 2.4f, dockPosition.y - 2.2f, 0.62f, 0.52f, 47.0f,
-		0.12f, 0.34f, 0.42f, EngineModule};
-	fixtures[4] = {dockPosition.x + 2.4f, dockPosition.y - 2.2f, 0.62f, 0.52f, 47.0f,
-		0.12f, 0.34f, 0.42f, EngineModule};
-}
-
 ScreenPoint Rotate(float x, float y, float angle, float centerX, float centerY)
 {
 	const float cosine = std::cos(angle);
@@ -552,14 +533,6 @@ void Game::Reset()
 	m_DialogueTimer = 0.0f;
 
 	m_Obstacles.clear();
-	m_Obstacles.push_back({-18.0f, -14.5f, 0.65f, 0.55f, 42.0f, 0.16f, 0.25f, 0.30f, MedicalPod});
-	m_Obstacles.push_back({-10.0f, -17.0f, 0.75f, 0.50f, 48.0f, 0.20f, 0.25f, 0.28f, ControlConsole});
-	m_Obstacles.push_back({9.5f, -16.5f, 0.31f, 0.21f, 38.0f, 0.24f, 0.20f, 0.25f, CargoCrate});
-	m_Obstacles.push_back({16.5f, -9.5f, 0.65f, 0.85f, 54.0f, 0.13f, 0.23f, 0.29f, PowerRelay});
-	m_Obstacles.push_back({-18.0f, 10.0f, 0.60f, 0.80f, 50.0f, 0.14f, 0.21f, 0.27f, EngineModule});
-	m_Obstacles.push_back({-9.5f, 17.0f, 0.75f, 0.50f, 44.0f, 0.18f, 0.24f, 0.29f, ControlConsole});
-	m_Obstacles.push_back({10.0f, 16.5f, 0.28f, 0.07f, 49.0f, 0.14f, 0.23f, 0.30f, CoolantPipe});
-	m_Obstacles.push_back({17.5f, 10.0f, 0.31f, 0.21f, 45.0f, 0.17f, 0.25f, 0.31f, CargoCrate});
 
 	m_TutorialInteriorProps = {
 		{{-19.0f, -19.0f}, "ship_prop_cargo", 13.4f, 0.0f, 0.31f, 0.21f},
@@ -673,23 +646,7 @@ void Game::PrecacheGameplayMeshes()
 			static_cast<float>(directionIndex) * directionStep);
 	}
 
-	const float wallRotations[] = {0.0f, Pi * 0.5f};
-	for (int rotationIndex = 0; rotationIndex < 2; ++rotationIndex)
-	{
-		m_ModelLibrary.PrecacheMesh("ship_wall_clean",
-			WallMeshScale,
-			wallRotations[rotationIndex],
-			0.0f,
-			WallMeshHeightScale);
-	}
-
 	m_ModelLibrary.PrecacheMesh("ship_console", 24.0f);
-	m_ModelLibrary.PrecacheMesh("ship_medbed", 23.0f);
-	m_ModelLibrary.PrecacheMesh("ship_power", 21.0f);
-	m_ModelLibrary.PrecacheMesh("ship_engine", 23.0f);
-	m_ModelLibrary.PrecacheMesh("ship_engine", 27.0f);
-	m_ModelLibrary.PrecacheMesh("ship_coolant", 22.0f);
-	m_ModelLibrary.PrecacheMesh("ship_pilot_seat", 24.0f);
 	m_ModelLibrary.PrecacheMesh("ship_prop_cargo", 13.4f);
 	m_ModelLibrary.PrecacheMesh("ship_prop_locker", 9.2f);
 	m_ModelLibrary.PrecacheMesh("ship_prop_workbench", 10.3f);
@@ -709,38 +666,15 @@ void Game::PrecacheGameplayMeshes()
 	m_ModelLibrary.PrecacheMesh("replacement_magazine_effect", 32.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_document_unread", 25.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_document_read", 25.0f);
-	m_ModelLibrary.PrecacheMesh("replacement_docking_structure", 34.0f);
-	m_ModelLibrary.PrecacheMesh("replacement_infected_structure", 32.0f);
-	m_ModelLibrary.PrecacheMesh("replacement_light_pylons", 30.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_docked_player_ship", 30.0f);
-	for (int tileIndex = 0; tileIndex < 3; ++tileIndex)
-	{
-		std::ostringstream meshName;
-		meshName << "replacement_tutorial_floor_" << tileIndex;
-		m_ModelLibrary.PrecacheMesh(
-			meshName.str(), FloorMeshScale, FloorMeshRotation);
-	}
-	m_ModelLibrary.PrecacheMesh("replacement_infection_trace_0", 68.0f);
-	m_ModelLibrary.PrecacheMesh("replacement_infection_trace_1", 54.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_tutorial_record_0", 18.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_tutorial_record_1", 18.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_tutorial_record_2", 18.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_nav_core_marker", 24.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_rescue_signal", 22.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_warning_effect", 24.0f);
-	m_ModelLibrary.PrecacheMesh("replacement_screen_teal_bar", 22.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_cockpit_status_active", 34.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_cockpit_status_infected", 34.0f);
-	for (int tileIndex = 0; tileIndex < 4; ++tileIndex)
-	{
-		std::ostringstream meshName;
-		meshName << "replacement_level1_floor_" << tileIndex;
-		m_ModelLibrary.PrecacheMesh(
-			meshName.str(), FloorMeshScale, FloorMeshRotation);
-	}
-	m_ModelLibrary.PrecacheMesh("replacement_level1_corridor_stripe",
-		FloorMeshScale,
-		FloorMeshRotation);
 	m_ModelLibrary.PrecacheMesh("replacement_space_backdrop_a", 78.0f);
 	m_ModelLibrary.PrecacheMesh("replacement_space_backdrop_b", 70.0f);
 	m_ModelLibrary.PrecacheMesh("humanoid_soldier", 18.0f, 1.57f);
@@ -1653,23 +1587,12 @@ bool Game::IsBlockedByInteriorFixture(
 
 	const WorldPoint dockPosition = firstLevel ?
 		FirstLevelPersonalShipDockPosition : TutorialPersonalShipDockPosition;
-	Obstacle personalShipFixtures[5];
-	BuildPersonalShipFixtures(dockPosition, personalShipFixtures);
-	for (size_t fixtureIndex = 0; fixtureIndex < 5; ++fixtureIndex)
-	{
-		if (OverlapsObstacle(
-				x, y, radius, BuildObstacleCollision(personalShipFixtures[fixtureIndex])))
-			return true;
-	}
-
-	const Obstacle personalShipCockpit = BuildMeshCollision(dockPosition.x,
-		dockPosition.y + 3.0f,
-		"ship_console",
-		24.0f,
-		0.0f,
-		0.72f,
-		0.58f);
-	if (OverlapsObstacle(x, y, radius, personalShipCockpit))
+	Obstacle landedShip = {};
+	landedShip.x = dockPosition.x;
+	landedShip.y = dockPosition.y;
+	landedShip.halfWidth = 0.95f;
+	landedShip.halfHeight = 0.95f;
+	if (OverlapsObstacle(x, y, radius, landedShip))
 		return true;
 
 	if (!firstLevel)
@@ -2692,95 +2615,11 @@ void Game::RenderInterior()
 			if (std::fabs(p.x) > width * 0.5f + TileWidth ||
 				std::fabs(p.y) > height * 0.5f + TileHeight)
 				continue;
-			const bool personalShipInterior =
-				std::fabs(static_cast<float>(x) + 28.0f) <= 4.5f &&
-				std::fabs(static_cast<float>(y) + 28.0f) <= 4.5f;
-			const bool dockingPassage = !personalShipInterior &&
-				((y >= -30 && y <= -26 && x >= -28 && x <= -20) ||
-					(x >= -22 && x <= -18 && y >= -28 && y <= -13));
-			const char* floorMesh = personalShipInterior
-				? "replacement_tutorial_floor_2"
-				: dockingPassage ? "replacement_tutorial_floor_1" :
-					"replacement_tutorial_floor_0";
-			m_ModelLibrary.DrawMesh(m_Renderer,
-				floorMesh,
-				p.x,
-				p.y,
-				FloorMeshScale,
-				FloorMeshRotation);
+			m_Renderer->DrawDiamond(
+				p.x, p.y, TileWidth, TileHeight, 0.12f, 0.20f, 0.13f, 1.0f);
 		}
 	}
 
-	for (int x = -34; x <= 22; ++x)
-	{
-		for (int y = -34; y <= 22; ++y)
-		{
-			if (IsTutorialFloor(static_cast<float>(x), static_cast<float>(y)))
-				continue;
-
-			// Each solid tile can border the interior on more than one side. Draw one
-			// module per exposed floor edge so corners wrap instead of choosing an
-			// arbitrary single orientation for the whole tile.
-			const int neighborOffsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-			for (int side = 0; side < 4; ++side)
-			{
-				const int offsetX = neighborOffsets[side][0];
-				const int offsetY = neighborOffsets[side][1];
-				if (!IsTutorialFloor(static_cast<float>(x + offsetX),
-						static_cast<float>(y + offsetY)))
-				{
-					continue;
-				}
-
-				const float wallX = static_cast<float>(x) +
-					static_cast<float>(offsetX) * (0.5f + WallInteriorInset);
-				const float wallY = static_cast<float>(y) +
-					static_cast<float>(offsetY) * (0.5f + WallInteriorInset);
-				const float wallRotation = offsetX != 0 ? Pi * 0.5f : 0.0f;
-				CreateSceneActor("HullWall", wallX, wallY, 0.0f, 1, wallX + wallY,
-					[this, wallRotation](const ActorTransform& transform)
-					{
-						const ScreenPoint wall =
-							WorldToScreen(transform.x, transform.y, transform.height);
-						m_Renderer->DrawSoftShadow(
-							wall.x + 8.0f, wall.y - 4.0f, 62.0f, 18.0f, 0.82f);
-						m_ModelLibrary.DrawMesh(m_Renderer,
-							"ship_wall_clean",
-							wall.x,
-							wall.y,
-							WallMeshScale,
-							wallRotation,
-							0.0f,
-							WallMeshHeightScale);
-					});
-			}
-		}
-	}
-
-	ScreenPoint infestationA = WorldToScreen(9.0f, 9.3f, 2.0f);
-	ScreenPoint infestationB = WorldToScreen(6.1f, 7.7f, 1.0f);
-	m_ModelLibrary.DrawMesh(
-		m_Renderer, "replacement_infection_trace_0", infestationA.x, infestationA.y, 68.0f);
-	m_ModelLibrary.DrawMesh(
-		m_Renderer, "replacement_infection_trace_1", infestationB.x, infestationB.y, 54.0f);
-
-	for (size_t i = 0; i < m_Obstacles.size(); ++i)
-	{
-		const Obstacle obstacle = m_Obstacles[i];
-		CreateSceneActor("InteriorFixture",
-			obstacle.x,
-			obstacle.y,
-			0.0f,
-			1,
-			obstacle.x + obstacle.y,
-			[this, obstacle](const ActorTransform& transform)
-			{
-				Obstacle placedObstacle = obstacle;
-				placedObstacle.x = transform.x;
-				placedObstacle.y = transform.y;
-				DrawWorldBlock(placedObstacle);
-			});
-	}
 	CreateInteriorPropActors(m_TutorialInteriorProps);
 	CreatePersonalShipInteriorActors(TutorialPersonalShipDockPosition);
 	CreateSceneActor("Player",
@@ -3031,22 +2870,6 @@ void Game::RenderInterior()
 				m_TotalTime * 0.22f);
 		});
 
-	CreateSceneActor("CockpitStatusInstrument",
-		CockpitPosition.x + 1.6f,
-		CockpitPosition.y - 0.2f,
-		0.0f,
-		1,
-		CockpitPosition.x + CockpitPosition.y + 1.4f,
-		[this](const ActorTransform& transform)
-		{
-			const ScreenPoint statusInstrument = WorldToScreen(transform.x, transform.y);
-			m_ModelLibrary.DrawMesh(m_Renderer,
-				"replacement_screen_teal_bar",
-				statusInstrument.x,
-				statusInstrument.y,
-				22.0f);
-		});
-
 	for (size_t i = 0; i < m_Projectiles.size(); ++i)
 	{
 		const Projectile projectile = m_Projectiles[i];
@@ -3083,7 +2906,6 @@ void Game::SetDialogue(
 void Game::DrawFlightControlConsole(float x, float y, bool powered, bool infected)
 {
 	m_Renderer->DrawSoftShadow(x, y - 2.0f, 148.0f, 34.0f, 0.86f);
-	m_ModelLibrary.DrawMesh(m_Renderer, "ship_pilot_seat", x, y, 24.0f);
 	m_ModelLibrary.DrawMesh(m_Renderer, "ship_console", x, y, 24.0f);
 	if (infected)
 		m_ModelLibrary.DrawMesh(m_Renderer,
@@ -3111,25 +2933,6 @@ void Game::DrawFlightControlConsole(float x, float y, bool powered, bool infecte
 			0.0f,
 			0.0f,
 			true);
-}
-
-void Game::DrawWorldBlock(const Obstacle& obstacle)
-{
-	ScreenPoint foot = WorldToScreen(obstacle.x, obstacle.y);
-	const char* resourceMesh = NULL;
-	float resourceScale = 1.0f;
-	ResolveObstacleMesh(obstacle.type, resourceMesh, resourceScale);
-	if (resourceMesh != NULL)
-	{
-		const Obstacle collision = BuildObstacleCollision(obstacle);
-		const float shadowWidth =
-			(collision.halfWidth + collision.halfHeight) * TileWidth * 0.86f;
-		const float shadowHeight = std::max(8.0f,
-			(collision.halfWidth + collision.halfHeight) * TileHeight * 0.32f);
-		m_Renderer->DrawSoftShadow(
-			foot.x, foot.y - 2.0f, shadowWidth, shadowHeight, 0.82f);
-		m_ModelLibrary.DrawMesh(m_Renderer, resourceMesh, foot.x, foot.y, resourceScale);
-	}
 }
 
 void Game::DrawCharacter(const WorldPoint& point,
@@ -3779,44 +3582,22 @@ void Game::CreateInteriorPropActors(const std::vector<InteriorPropPlacement>& pr
 
 void Game::CreatePersonalShipInteriorActors(const WorldPoint& dockPosition)
 {
-	Obstacle fixtures[5];
-	BuildPersonalShipFixtures(dockPosition, fixtures);
-	const size_t fixtureCount = sizeof(fixtures) / sizeof(fixtures[0]);
-	for (size_t fixtureIndex = 0; fixtureIndex < fixtureCount; ++fixtureIndex)
-	{
-		const Obstacle fixture = fixtures[fixtureIndex];
-		CreateSceneActor("PersonalShipFixture",
-			fixture.x,
-			fixture.y,
-			0.0f,
-			1,
-			fixture.x + fixture.y,
-			[this, fixture](const ActorTransform& transform)
-			{
-				Obstacle placedFixture = fixture;
-				placedFixture.x = transform.x;
-				placedFixture.y = transform.y;
-				DrawWorldBlock(placedFixture);
-			});
-	}
-
-	CreateSceneActor("PersonalShipCockpit",
+	CreateSceneActor("LandedPlayerShip",
 		dockPosition.x,
-		dockPosition.y + 3.0f,
+		dockPosition.y,
 		0.0f,
 		1,
-		dockPosition.x + dockPosition.y + 3.0f,
+		dockPosition.x + dockPosition.y,
 		[this](const ActorTransform& transform)
 		{
-			const ScreenPoint cockpit = WorldToScreen(transform.x, transform.y);
-			DrawFlightControlConsole(cockpit.x, cockpit.y, true, false);
-			m_Renderer->DrawString(cockpit.x - 61.0f,
-				cockpit.y + 78.0f,
-				L"개인 우주선 조종석",
-				0.30f,
-				0.86f,
-				0.96f,
-				0.95f);
+			const ScreenPoint pad = WorldToScreen(transform.x, transform.y);
+			const ScreenPoint boardingPoint = WorldToScreen(transform.x, transform.y + 3.0f);
+			m_Renderer->DrawSoftShadow(pad.x, pad.y, 100.0f, 38.0f, 0.85f);
+			m_ModelLibrary.DrawMesh(m_Renderer, "replacement_docked_player_ship",
+				pad.x, pad.y + 12.0f, 26.0f, ShipMeshYaw, ShipUpHeading,
+				1.0f, 0.0f, 0.0f, 0.0f, true);
+			m_Renderer->DrawString(boardingPoint.x - 66.0f, boardingPoint.y + 18.0f,
+				L"개인 우주선 탑승 지점", 0.30f, 0.86f, 0.96f, 0.95f);
 		});
 }
 
@@ -3854,79 +3635,11 @@ void Game::RenderFirstLevel()
 			std::fabs(screen.y) > screenHeight * 0.5f + 110.0f)
 			continue;
 
-		const bool personalShipInterior =
-			std::fabs(tile.position.x + 57.0f) <= 4.5f &&
-			std::fabs(tile.position.y + 57.0f) <= 4.5f;
-		const bool dockingPassage = !personalShipInterior && tile.type == 1 &&
-			tile.position.x < -31.0f && tile.position.y < -43.0f;
-		const int floorVariant = personalShipInterior
-			? 3
-			: dockingPassage ? 2 :
-				tile.type == 2 ? 1 : 0;
-		const char* floorMeshes[] = {"replacement_level1_floor_0",
-			"replacement_level1_floor_1",
-			"replacement_level1_floor_2",
-			"replacement_level1_floor_3"};
-		m_ModelLibrary.DrawMesh(m_Renderer,
-			floorMeshes[floorVariant],
-			screen.x,
-			screen.y,
-			FloorMeshScale,
-			FloorMeshRotation);
+		const float shade = (tile.type == 2 ? 0.23f : 0.17f) + tile.variation;
+		m_Renderer->DrawDiamond(
+			screen.x, screen.y, TileWidth, TileHeight, shade, shade, shade + 0.02f, 1.0f);
 	}
 
-	const auto firstWall = std::lower_bound(m_FirstLevelWallVisuals.begin(),
-		m_FirstLevelWallVisuals.end(), firstVisibleRow,
-		[](const WorldPoint& wall, float row) { return wall.y < row; });
-	for (auto wallIt = firstWall;
-		 wallIt != m_FirstLevelWallVisuals.end() && wallIt->y <= lastVisibleRow; ++wallIt)
-	{
-		const WorldPoint position = *wallIt;
-		const int neighborOffsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-		for (int side = 0; side < 4; ++side)
-		{
-			const int offsetX = neighborOffsets[side][0];
-			const int offsetY = neighborOffsets[side][1];
-			if (!IsFirstLevelWalkable(position.x + static_cast<float>(offsetX),
-					position.y + static_cast<float>(offsetY)))
-			{
-				continue;
-			}
-
-			const float wallX = position.x +
-				static_cast<float>(offsetX) * (0.5f + WallInteriorInset);
-			const float wallY = position.y +
-				static_cast<float>(offsetY) * (0.5f + WallInteriorInset);
-			const ScreenPoint wallScreen = WorldToScreen(wallX, wallY);
-			if (std::fabs(wallScreen.x) > screenWidth * 0.5f + 120.0f ||
-				std::fabs(wallScreen.y) > screenHeight * 0.5f + 120.0f)
-			{
-				continue;
-			}
-
-			const float wallRotation = offsetX != 0 ? Pi * 0.5f : 0.0f;
-			CreateSceneActor("CorridorWall",
-				wallX,
-				wallY,
-				0.0f,
-				1,
-				wallX + wallY,
-				[this, wallRotation](const ActorTransform& transform)
-				{
-					const ScreenPoint wall =
-						WorldToScreen(transform.x, transform.y, transform.height);
-					m_Renderer->DrawSoftShadow(wall.x, wall.y, 52.0f, 16.0f, 0.76f);
-					m_ModelLibrary.DrawMesh(m_Renderer,
-						"ship_wall_clean",
-						wall.x,
-						wall.y,
-						WallMeshScale,
-						wallRotation,
-						0.0f,
-						WallMeshHeightScale);
-				});
-		}
-	}
 	CreateInteriorPropActors(m_LevelInteriorProps);
 	CreatePersonalShipInteriorActors(FirstLevelPersonalShipDockPosition);
 
@@ -4219,15 +3932,9 @@ void Game::RenderDestination()
 	int width = m_Renderer->Width();
 	int height = m_Renderer->Height();
 	m_Renderer->DrawDiamond(0.0f, -20.0f, width * 0.86f, height * 0.45f, 0.07f, 0.10f, 0.14f, 1.0f);
-	m_ModelLibrary.DrawMesh(
-		m_Renderer, "replacement_docking_structure", -115.0f, 15.0f, 34.0f);
-	m_ModelLibrary.DrawMesh(
-		m_Renderer, "replacement_infected_structure", 90.0f, 28.0f, 32.0f);
-	m_ModelLibrary.DrawMesh(
-		m_Renderer, "replacement_light_pylons", -10.0f, 38.0f, 30.0f);
-	Actor* ship = CreateSceneActor("DockedPlayerShip",
+	Actor* ship = CreateSceneActor("LandedPlayerShip",
 		0.0f,
-		-125.0f,
+		-20.0f,
 		0.0f,
 		1,
 		0.0f,
