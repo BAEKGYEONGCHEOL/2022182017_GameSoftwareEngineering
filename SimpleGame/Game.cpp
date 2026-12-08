@@ -664,13 +664,11 @@ void Game::Reset()
 	m_DamageCooldown = 0.0f;
 	m_TotalTime = 0.0f;
 	m_PlayerMoving = false;
-	m_WeaponEnergy = 100.0f;
 	m_ReloadTimer = 0.0f;
 	m_Projectiles.clear();
 	m_ExperienceOrbs.clear();
 	m_LevelWeaponCollected = true;
 	m_AmmoInMagazine = 12;
-	m_SpareMagazines = 3;
 	m_ShotsFired = 0;
 	m_PlayerLevel = 1;
 	m_Experience = 0;
@@ -692,7 +690,6 @@ void Game::Reset()
 	m_FirstLevelWallVisuals.clear();
 	m_StoryDocuments.clear();
 	m_LevelSurvivors.clear();
-	m_MagazinePickups.clear();
 	if (!m_ModelLibrary.IsLoaded() && m_ModelLibrary.Load())
 		PrecacheGameplayMeshes();
 	m_ShipPosition = {0.0f, 0.0f};
@@ -932,20 +929,8 @@ void Game::Update(float deltaSeconds)
 			m_ReloadTimer -= deltaSeconds;
 			if (m_ReloadTimer <= 0.0f)
 			{
-				if (m_Mode == FirstLevel)
-				{
-					if (m_SpareMagazines > 0 && m_AmmoInMagazine < 12)
-					{
-						m_AmmoInMagazine = 12;
-						--m_SpareMagazines;
-						SetMessage(L"탄창 교체 완료.", 1.2f);
-					}
-				}
-				else
-				{
-					m_WeaponEnergy = 100.0f;
-					SetMessage(L"펄스 카빈 충전 완료.", 1.2f);
-				}
+				m_AmmoInMagazine = 12;
+				SetMessage(L"탄창 교체 완료.", 1.2f);
 			}
 		}
 
@@ -1095,6 +1080,12 @@ void Game::BeginPersonalShipTravel(int destinationShip)
 void Game::CreateVoidPortals()
 {
 	m_VoidPortals.clear();
+	if (m_Mode != FirstLevel)
+	{
+		m_VoidPortals.push_back({{13.0f, 5.0f}, 2, 16, 8.0f});
+		m_Enemies.clear();
+		return;
+	}
 	const size_t stride = m_Mode == FirstLevel ? 8 : 1;
 	for (size_t i = 0; i < m_Enemies.size(); i += stride)
 	{
@@ -1104,7 +1095,7 @@ void Game::CreateVoidPortals()
 			!IsFirstLevelAreaWalkable(position.x, position.y, 1.36f))
 			continue;
 		m_VoidPortals.push_back({position, size, size * 8,
-			6.0f - size + static_cast<float>(i % 5) * 0.35f});
+			2.0f * (6.0f - size + static_cast<float>(i % 5) * 0.35f)});
 	}
 	m_Enemies.clear();
 }
@@ -1124,7 +1115,7 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 		portal.timer -= deltaSeconds;
 		if (portal.timer > 0.0f)
 			continue;
-		portal.timer = 12.0f - portal.size * 2.0f;
+		portal.timer = 24.0f - portal.size * 4.0f;
 		for (int i = 0; i < portal.size && available > 0; ++i)
 		{
 			const float angle = m_TotalTime + i * (2.0f * Pi / portal.size);
@@ -1582,24 +1573,13 @@ void Game::HandleAttack()
 		(m_Mode == FirstLevel && !m_LevelWeaponCollected))
 		return;
 
-	if (m_Mode == FirstLevel && m_AmmoInMagazine <= 0)
+	if (m_AmmoInMagazine <= 0)
 	{
-		SetMessage(m_SpareMagazines > 0
-					   ? L"탄창이 비었습니다. R 키로 재장전하십시오."
-					   : L"탄창과 예비 탄창이 모두 비었습니다. 탄창을 탐색하십시오.",
-			1.8f);
+		SetMessage(L"탄창이 비었습니다. R 키로 재장전하십시오.", 1.8f);
 		return;
 	}
 
-	if (m_Mode != FirstLevel && m_WeaponEnergy < 10.0f)
-	{
-		SetMessage(L"무기 에너지가 부족합니다. R 키로 충전하십시오.", 1.5f);
-		return;
-	}
-	if (m_Mode == FirstLevel)
-		--m_AmmoInMagazine;
-	else
-		m_WeaponEnergy -= 10.0f;
+	--m_AmmoInMagazine;
 
 	m_AttackCooldown = std::max(0.09f, 0.22f - static_cast<float>(m_Agility - 1) * 0.018f);
 	m_AttackFlash = 0.10f;
@@ -1687,6 +1667,9 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			{
 				closest->health -= projectile.damage;
 				remove = true;
+				if (closest->health <= 0 && m_Mode == OnFoot &&
+					projectile.ownerType == ProjectileOwnerPlayer)
+					AwardExperience(100, closest->position);
 			}
 		}
 
@@ -1704,8 +1687,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				if (enemy.health <= 0)
 				{
 					enemy.active = false;
-					if (m_Mode == FirstLevel)
-						AwardExperience(25, enemy.position);
+					AwardExperience(25, enemy.position);
 				}
 				if (m_Mode != FirstLevel && AllEnemiesDefeated())
 					SetMessage(L"구역이 확보되었습니다. 전력 코어를 회수하십시오.", 2.5f);
@@ -2616,9 +2598,6 @@ std::string Game::BuildMonitoringJson() const
 		appendObject("erebus_control", L"시스템 제어 장치", "erebus", "console", m_LevelControlPosition);
 		for (size_t index = 0; index < m_StoryDocuments.size(); ++index)
 			appendObject("erebus_document_" + std::to_string(index), L"현장 문서", "erebus", "document", m_StoryDocuments[index].position);
-		for (size_t index = 0; index < m_MagazinePickups.size(); ++index)
-			if (!m_MagazinePickups[index].collected)
-				appendObject("erebus_magazine_" + std::to_string(index), L"예비 탄창", "erebus", "pickup", m_MagazinePickups[index].position);
 	}
 	json << "]}";
 	return json.str();
@@ -2727,12 +2706,6 @@ std::wstring Game::InteractionText() const
 				return L"[E] 조종 장치 확인 - 적대 개체 제거 필요";
 			return m_ErebusSystemsOnline ? L"에레보스 시스템 가동 중"
 									 : L"[E] 에레보스 시스템 복구";
-		}
-		for (size_t index = 0; index < m_MagazinePickups.size(); ++index)
-		{
-			if (!m_MagazinePickups[index].collected &&
-				IsNear(m_MagazinePickups[index].position, 1.1f))
-				return L"[E] 예비 탄창 획득";
 		}
 		for (size_t index = 0; index < m_StoryDocuments.size(); ++index)
 		{
@@ -4026,35 +3999,6 @@ void Game::RenderFirstLevel()
 			});
 	}
 
-	for (size_t index = 0; index < m_MagazinePickups.size(); ++index)
-	{
-		const MagazinePickup& magazine = m_MagazinePickups[index];
-		if (magazine.collected)
-			continue;
-
-		const float animationOffset = static_cast<float>(index);
-		CreateSceneActor("AmmoMagazine",
-			magazine.position.x,
-			magazine.position.y,
-			0.0f,
-			2,
-			magazine.position.x + magazine.position.y,
-			[this, animationOffset](const ActorTransform& transform)
-			{
-				float pulse = 1.0f + std::sin(m_TotalTime * 4.5f + animationOffset) * 0.08f;
-				ScreenPoint screen = WorldToScreen(transform.x, transform.y, transform.height);
-				m_Renderer->DrawSoftShadow(screen.x, screen.y - 7.0f, 32.0f, 10.0f, 0.70f);
-				m_ModelLibrary.DrawMesh(
-					m_Renderer, "replacement_magazine", screen.x, screen.y, 25.0f * pulse);
-				m_ModelLibrary.DrawMesh(m_Renderer,
-					"replacement_magazine_effect",
-					screen.x,
-					screen.y,
-					32.0f * pulse,
-					0.0f,
-					m_TotalTime * 0.9f + animationOffset);
-			});
-	}
 
 	for (size_t index = 0; index < m_LevelSurvivors.size(); ++index)
 	{
@@ -4311,11 +4255,8 @@ void Game::RenderInterface()
 			-width * 0.5f + 24.0f, -height * 0.5f + 25.0f, health.str(), 0.72f, 0.86f, 0.88f, 1.0f);
 		{
 			std::wostringstream weapon;
-			if (m_Mode == FirstLevel)
-				weapon << L"펄스 소총  " << m_AmmoInMagazine << L" / 12   예비 탄창 "
-					   << m_SpareMagazines << L"개";
-			else
-				weapon << L"펄스 카빈 " << static_cast<int>(m_WeaponEnergy) << L"%";
+			weapon << (m_Mode == FirstLevel ? L"펄스 소총 " : L"펄스 카빈 ")
+				   << m_AmmoInMagazine << L" / 12";
 			m_Renderer->DrawRect(-width * 0.5f + 150.0f,
 				-height * 0.5f + 58.0f,
 				284.0f,
@@ -4327,7 +4268,7 @@ void Game::RenderInterface()
 			m_Renderer->DrawString(-width * 0.5f + 20.0f,
 				-height * 0.5f + 54.0f,
 				m_ReloadTimer > 0.0f
-					? (m_Mode == FirstLevel ? L"펄스 소총 재장전 중..." : L"펄스 카빈 충전 중...")
+					? L"탄창 교체 중..."
 					: weapon.str(),
 				0.34f,
 				0.86f,
@@ -4335,7 +4276,6 @@ void Game::RenderInterface()
 				1.0f);
 		}
 
-		if (m_Mode == FirstLevel)
 		{
 			std::wostringstream level;
 			level << L"레벨 " << m_PlayerLevel << L"    경험치 " << m_Experience << L" / "

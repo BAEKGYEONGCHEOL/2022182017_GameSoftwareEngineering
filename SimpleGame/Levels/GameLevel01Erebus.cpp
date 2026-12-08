@@ -123,7 +123,7 @@ void Game::UpdateFirstLevel(float deltaSeconds)
 	{
 		m_LevelWeaponCollected = true;
 		m_Quest = EarnExperience;
-		SetMessage(L"훈련용 펄스 소총 획득: 12발 탄창, 예비 탄창 3개. 마우스 방향으로 사격합니다.", 4.0f);
+		SetMessage(L"훈련용 펄스 소총 획득: 12발 탄창. R 키로 탄창을 교체합니다.", 4.0f);
 	}
 	else if (m_KeyPressed['e'] || m_KeyPressed['E'])
 	{
@@ -169,20 +169,6 @@ void Game::UpdateFirstLevel(float deltaSeconds)
 			m_Quest = ReturnToNoctis;
 			BeginPersonalShipTravel(0);
 			return;
-		}
-		for (size_t index = 0; index < m_MagazinePickups.size(); ++index)
-		{
-			if (interactionHandled)
-				break;
-			MagazinePickup& magazine = m_MagazinePickups[index];
-			if (magazine.collected || !IsNear(magazine.position, 1.1f))
-				continue;
-
-			magazine.collected = true;
-			++m_SpareMagazines;
-			interactionHandled = true;
-			SetMessage(L"예비 탄창을 획득했습니다. 탄창 보유 수 +1", 2.0f);
-			break;
 		}
 		for (size_t index = 0; index < m_StoryDocuments.size(); ++index)
 		{
@@ -252,8 +238,6 @@ void Game::UpdateFirstLevel(float deltaSeconds)
 	{
 		if (m_AmmoInMagazine >= 12)
 			SetMessage(L"현재 탄창이 이미 가득 차 있습니다.", 1.4f);
-		else if (m_SpareMagazines <= 0)
-			SetMessage(L"예비 탄창이 없습니다. 구역을 탐색해 탄창을 확보하십시오.", 2.0f);
 		else
 		{
 			m_ReloadTimer = std::max(0.45f, 1.05f - static_cast<float>(m_Agility - 1) * 0.08f);
@@ -579,14 +563,6 @@ void Game::GenerateFirstLevel()
 		m_LevelSurvivors.push_back(
 			{position, survivorIndex, false, pattern, 3, fear, 0.0f, 0.5f, position, armed, confused, {1.0f, 0.0f}, -1});
 	}
-	m_MagazinePickups.clear();
-	const int magazineRoomIndices[] = {0, 1, 3, 5, 6, 9, 11, 15, 18, 21};
-	for (int magazineIndex = 0; magazineIndex < 10; ++magazineIndex)
-	{
-		const float side = magazineIndex % 2 == 0 ? -1.0f : 1.0f;
-		m_MagazinePickups.push_back(
-			{toWorld(rooms[magazineRoomIndices[magazineIndex]], side * 2.2f, 1.8f), false});
-	}
 
 	m_Enemies.clear();
 	const WorldPoint enemyOffsets[] = {{-2.0f, -1.5f}, {2.0f, 1.0f}, {0.0f, 2.0f}};
@@ -610,7 +586,6 @@ void Game::GenerateFirstLevel()
 			static_cast<float>(patrolIndex) * 0.73f});
 	const int extraSectors = sectorsPerAxis * sectorsPerAxis - 1;
 	const int extraEnemies = 216 - static_cast<int>(m_Enemies.size());
-	const int extraMagazines = static_cast<int>(m_MagazinePickups.size()) * 3;
 	const int extraSurvivors = static_cast<int>(m_LevelSurvivors.size()) * 3;
 	int sector = 0;
 	for (int start = roomCount; start < static_cast<int>(rooms.size()); start += roomCount, ++sector)
@@ -623,8 +598,6 @@ void Game::GenerateFirstLevel()
 			m_Enemies.push_back({position, 3, true, 0.0f, position,
 				static_cast<float>(sector + index)});
 		}
-		if ((sector + 1) * extraMagazines / extraSectors > sector * extraMagazines / extraSectors)
-			m_MagazinePickups.push_back({toWorld(rooms[start], -2.2f, 1.8f), false});
 		if ((sector + 1) * extraSurvivors / extraSectors > sector * extraSurvivors / extraSectors)
 		{
 			const WorldPoint position = toWorld(rooms[start + 2], 1.4f, 0.8f);
@@ -757,10 +730,11 @@ bool Game::IsFirstLevelAreaWalkable(float x, float y, float radius) const
 void Game::AwardExperience(int amount, const WorldPoint& position)
 {
 	m_Experience += amount;
-	m_ExperienceOrbs.push_back({position, 1.2f});
+	if (m_Mode == FirstLevel)
+		m_ExperienceOrbs.push_back({position, 1.2f});
 
 	std::wostringstream message;
-	message << L"공허종 정찰체 제거: 경험치 +" << amount;
+	message << L"경험치 +" << amount;
 	SetMessage(message.str(), 1.6f);
 
 	while (m_Experience >= m_ExperienceToNextLevel)
@@ -770,7 +744,6 @@ void Game::AwardExperience(int amount, const WorldPoint& position)
 		m_ExperienceToNextLevel = 100 + (m_PlayerLevel - 1) * 50;
 		m_StatPoints += 3;
 		m_LevelUpFlash = 3.2f;
-		m_Quest = AllocateStats;
 		SetMessage(L"레벨 상승! 1: 화력, 2: 기동, 3: 생존에 스탯 포인트를 배분하십시오.", 5.0f);
 	}
 }
@@ -799,11 +772,5 @@ void Game::ApplyStatInput()
 		m_PlayerMaxHealth += 15.0f;
 		m_PlayerHealth = std::min(m_PlayerMaxHealth, m_PlayerHealth + 15.0f);
 		SetMessage(L"생존 증가: 최대 전투복 내구도가 상승합니다.", 1.5f);
-	}
-
-	if (m_StatPoints == 0 && m_Quest == AllocateStats)
-	{
-		m_Quest = FirstLevelComplete;
-		SetMessage(L"첫 레벨 완료: 획득한 경험치로 전투 능력을 조정했습니다.", 4.0f);
 	}
 }

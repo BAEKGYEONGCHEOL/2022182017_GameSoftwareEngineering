@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "../Game.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -76,11 +77,12 @@ void Game::UpdateOnFoot(float deltaSeconds)
 		std::chrono::duration<double, std::milli>(projectileEnd - projectileStart).count();
 	if (m_KeyPressed['e'] || m_KeyPressed['E'])
 		HandleInteraction();
+	ApplyStatInput();
 	if ((m_KeyPressed['r'] || m_KeyPressed['R']) &&
-		m_ReloadTimer <= 0.0f)
+		m_ReloadTimer <= 0.0f && m_AmmoInMagazine < 12)
 	{
-		m_ReloadTimer = 0.8f;
-		SetMessage(L"펄스 카빈을 충전하고 있습니다...", 1.0f);
+		m_ReloadTimer = std::max(0.45f, 1.05f - static_cast<float>(m_Agility - 1) * 0.08f);
+		SetMessage(L"탄창을 교체하고 있습니다...", m_ReloadTimer);
 	}
 }
 

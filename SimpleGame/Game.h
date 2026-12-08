@@ -364,11 +364,9 @@ class Game
 	std::vector<LevelSurvivor> m_TutorialSurvivors;
 	std::vector<Projectile> m_Projectiles;
 	std::vector<ExperienceOrb> m_ExperienceOrbs;
-	float m_WeaponEnergy;
 	float m_ReloadTimer;
 	bool m_LevelWeaponCollected;
 	int m_AmmoInMagazine;
-	int m_SpareMagazines;
 	int m_ShotsFired;
 	int m_PlayerLevel;
 	int m_Experience;
@@ -384,7 +382,6 @@ class Game
 	std::vector<WorldPoint> m_FirstLevelWallVisuals;
 	std::vector<StoryDocument> m_StoryDocuments;
 	std::vector<LevelSurvivor> m_LevelSurvivors;
-	std::vector<MagazinePickup> m_MagazinePickups;
 	static constexpr int ErebusEngineCount = 12;
 	WorldPoint m_LevelEnginePositions[ErebusEngineCount];
 	bool m_LevelEngineActive[ErebusEngineCount];
