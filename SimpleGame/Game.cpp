@@ -1748,8 +1748,7 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 
 void Game::HandleAttack()
 {
-	if (m_AttackCooldown > 0.0f || m_ReloadTimer > 0.0f ||
-		(m_Mode == FirstLevel && !m_LevelWeaponCollected))
+	if (m_AttackCooldown > 0.0f || m_ReloadTimer > 0.0f)
 		return;
 
 	if (m_AmmoInMagazine <= 0)

@@ -118,6 +118,15 @@ void Game::UpdateFirstLevel(float deltaSeconds)
 			m_Player.y = nextY;
 	}
 
+	if (m_MousePressed)
+		HandleAttack();
+	UpdateProjectiles(deltaSeconds);
+	if ((m_KeyPressed['r'] || m_KeyPressed['R']) &&
+		m_ReloadTimer <= 0.0f && m_AmmoInMagazine < 12)
+	{
+		m_ReloadTimer = std::max(0.45f, 1.05f - static_cast<float>(m_Agility - 1) * 0.08f);
+		SetMessage(L"탄창을 교체하고 있습니다...", m_ReloadTimer);
+	}
 }
 
 void Game::GenerateFirstLevel()
