@@ -89,6 +89,22 @@ class Surface:
         obj["ground_plane_z"] = 0.0
         return obj
 
+    def destroyed(self):
+        wreck = Surface(0)
+        wreck.vertices = [
+            (x, y, z * (.31 if i % 7 < 4 else .58) if z > .18 else z)
+            for i, (x, y, z) in enumerate(self.vertices)
+        ]
+        wreck.faces = self.faces.copy()
+        wreck.slots = [
+            2 if slot == 3 else 3 if slot == 1 and i % 5 == 0 else slot
+            for i, slot in enumerate(self.slots)
+        ]
+        # Keep the original entrance footprint and local origin for model swaps.
+        assert [(x, y) for x, y, _ in wreck.vertices] == [
+            (x, y) for x, y, _ in self.vertices]
+        return wreck
+
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -98,6 +114,12 @@ def main():
         material("Void chitin", (.20, .103, .27)),
         material("Subsurface membrane", (.092, .018, .15)),
         material("Violet veins", (.41, .035, .66), .85),
+    ]
+    wreck_materials = [
+        material("Scorched basalt", (.061, .054, .057)),
+        material("Burnt chitin", (.113, .082, .093)),
+        material("Dead membrane", (.049, .033, .045)),
+        material("Exposed ash fracture", (.29, .245, .22)),
     ]
     ring, branch, cave, pair = (Surface(i) for i in range(4))
     ring.mouth(0, 0, 1.65, 1.53, .48, 1)
@@ -109,10 +131,14 @@ def main():
     pair.mouth(1.33, .48, .82, .71, .54, 4, -math.pi/2)
 
     names = ("Ring", "Branch", "Cave", "Twin")
-    positions = ((-3.5, 2.9, 0), (3.5, 2.9, 0),
-                 (-3.5, -2.9, 0), (3.5, -2.9, 0))
-    for surface, name, position in zip((ring, branch, cave, pair), names, positions):
-        surface.object("VOID_Emergence_" + name, materials).location = position
+    for index, (surface, name) in enumerate(zip((ring, branch, cave, pair), names)):
+        x = (index - 1.5) * 6.4
+        intact = surface.object("VOID_Emergence_" + name, materials)
+        intact.location = (x, 3.1, 0)
+        wreck = surface.destroyed().object(intact.name + "_Destroyed", wreck_materials)
+        wreck.location = (x, -3.1, 0)
+        wreck["destroyed"] = True
+        del wreck["projectile_damage_sources"]
 
     scene = bpy.context.scene
     scene.world = bpy.data.worlds.new("Charcoal studio")
@@ -121,7 +147,7 @@ def main():
     camera = bpy.context.object
     camera.rotation_euler = (-camera.location).to_track_quat("-Z", "Y").to_euler()
     camera.data.type = "ORTHO"
-    camera.data.ortho_scale = 14
+    camera.data.ortho_scale = 26
     scene.camera = camera
     for position, power, color in (((-4, -5, 8), 1400, (.78, .80, 1)),
                                     ((5, 5, 7), 1000, (.67, .46, 1))):
@@ -132,11 +158,11 @@ def main():
         light.data.color = color
         light.data.size = 8
     scene.render.engine = "BLENDER_EEVEE"
-    scene.render.resolution_x, scene.render.resolution_y = 1400, 1080
+    scene.render.resolution_x, scene.render.resolution_y = 2000, 860
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = str(ROOT / "Previews" / "Void_Emergence.png")
-    assert len([obj for obj in scene.objects if obj.type == "MESH" and obj.asset_data]) == 4
+    assert len([obj for obj in scene.objects if obj.type == "MESH" and obj.asset_data]) == 8
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / "Libraries" / "Void_Emergence.blend"))
     bpy.ops.render.render(write_still=True)
 
