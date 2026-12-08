@@ -177,27 +177,36 @@ void Game::GenerateFirstLevel()
 
 	// One planting candidate per 4×4 cell. Keep a clear route around each trunk.
 	std::bernoulli_distribution plantTree(0.40);
-	const auto buildingsEnd = m_LevelInteriorProps.size();
+	std::uniform_real_distribution<float> treeOffset(-1.5f, 1.5f);
+	std::vector<Obstacle> buildingFootprints;
+	for (const auto& building : m_LevelInteriorProps)
+		buildingFootprints.push_back(BuildMeshCollision(building.position.x, building.position.y,
+			building.meshName, building.scale, building.rotation, building.halfWidth, building.halfHeight));
 	for (int y = -half + 2; y < half; y += 4)
 		for (int x = -half + 2; x < half; x += 4)
 		{
-			if (std::abs(x % 80) <= 7 || std::abs(y % 80) <= 7 ||
-				Length(x - m_Player.x, y - m_Player.y) < 6.0f || !plantTree(random))
+			if (!plantTree(random))
 				continue;
-			bool nearBuilding = false;
-			for (size_t i = 0; i < buildingsEnd; ++i)
+			const char* mesh = trees[variant(random)];
+			const Obstacle crown = BuildMeshCollision(0.0f, 0.0f, mesh, 16.0f, 0.0f, 2.0f, 2.0f);
+			for (int attempt = 0; attempt < 4; ++attempt)
 			{
-				const auto& building = m_LevelInteriorProps[i];
-				if (std::fabs(x - building.position.x) <= 9.0f &&
-					std::fabs(y - building.position.y) <= 9.0f)
-				{
-					nearBuilding = true;
-					break;
-				}
+				const WorldPoint point = {x + treeOffset(random), y + treeOffset(random)};
+				const float roadX = std::fabs(std::remainder(point.x, 80.0f));
+				const float roadY = std::fabs(std::remainder(point.y, 80.0f));
+				if (roadX <= 5.5f + crown.halfWidth || roadY <= 5.5f + crown.halfHeight ||
+					Length(point.x - m_Player.x, point.y - m_Player.y) < 6.0f)
+					continue;
+				const bool overlapsBuilding = std::any_of(buildingFootprints.begin(),
+					buildingFootprints.end(), [&](const Obstacle& building) {
+						return std::fabs(point.x - building.x) <= building.halfWidth + crown.halfWidth &&
+							std::fabs(point.y - building.y) <= building.halfHeight + crown.halfHeight;
+					});
+				if (overlapsBuilding)
+					continue;
+				m_LevelInteriorProps.push_back({point, mesh, 16.0f, 0.0f, 0.26f, 0.26f});
+				break;
 			}
-			if (!nearBuilding)
-				m_LevelInteriorProps.push_back({{static_cast<float>(x), static_cast<float>(y)},
-					trees[variant(random)], 16.0f, 0.0f, 0.26f, 0.26f});
 		}
 	std::stable_sort(m_LevelInteriorProps.begin(), m_LevelInteriorProps.end(),
 		[](const InteriorPropPlacement& a, const InteriorPropPlacement& b) {
