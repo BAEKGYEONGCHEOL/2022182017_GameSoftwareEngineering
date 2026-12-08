@@ -292,6 +292,7 @@ class Game
 		Actor* parent = nullptr);
 
 	void RenderInterior();
+	class BuildingRenderer;
 	void RenderSpace();
 	void RenderDestination();
 	void RenderFirstLevel();

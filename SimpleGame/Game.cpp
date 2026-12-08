@@ -840,6 +840,47 @@ void Game::MouseButton(int button, int state)
 		m_MousePressed = true;
 }
 
+class Game::BuildingRenderer
+{
+public:
+	static bool IsBuilding(const std::string& mesh)
+	{
+		return mesh.compare(0, 5, "CITY_") == 0;
+	}
+
+	static float Yaw(const std::string& mesh)
+	{
+		return mesh.compare(0, sizeof("CITY_04_PowerPlant_") - 1, "CITY_04_PowerPlant_") == 0 ? Pi : 0.0f;
+	}
+
+	static void Draw(Game& game, const InteriorPropPlacement& prop)
+	{
+		const float yaw = Yaw(prop.meshName) + prop.rotation;
+		float halfWidth = 0.0f, halfHeight = 0.0f;
+		if (!game.m_ModelLibrary.GetMeshHalfExtents(prop.meshName, yaw, halfWidth, halfHeight))
+			return;
+		const Obstacle footprint = game.BuildMeshCollision(prop.position.x, prop.position.y,
+			prop.meshName, prop.scale, yaw, prop.halfWidth, prop.halfHeight);
+		const auto ground = game.WorldToScreen(prop.position.x, prop.position.y);
+		const float span = footprint.halfWidth + footprint.halfHeight;
+		const float roof = prop.scale * game.m_ModelLibrary.GetGroundedMeshHeight(prop.meshName, 62.0f / prop.scale);
+		const float horizontal = game.m_Renderer->Width() * 0.5f + TileWidth;
+		const float vertical = game.m_Renderer->Height() * 0.5f + TileWidth;
+		if (std::fabs(ground.x) > horizontal + span * TileWidth * 0.5f ||
+			ground.y - span * TileHeight * 0.5f > vertical ||
+			ground.y + span * TileHeight * 0.5f + roof < -vertical)
+			return;
+		game.CreateSceneActor("CityBuilding", prop.position.x, prop.position.y, 0.0f, 1,
+			prop.position.x + prop.position.y + span,
+			[&game, prop, yaw](const ActorTransform& transform)
+			{
+				const auto groundPoint = game.WorldToScreen(transform.x, transform.y);
+				game.m_ModelLibrary.DrawMesh(game.m_Renderer, prop.meshName,
+					groundPoint.x, groundPoint.y, prop.scale, yaw);
+			})->SetVisible(true);
+	}
+};
+
 void Game::PrecacheGameplayMeshes()
 {
 	for (const CampaignPlanetVisual& planet : CampaignPlanets)
@@ -849,10 +890,10 @@ void Game::PrecacheGameplayMeshes()
 		m_ModelLibrary.PrecacheMesh(tree.mesh, tree.scale, tree.yaw);
 	for (const NoctisBuilding& building : NoctisBuildings)
 	{
-		const float yaw = building.center.x == NoctisRelayCenter.x &&
-			building.center.y == NoctisRelayCenter.y ? Pi : 0.0f;
-		m_ModelLibrary.PrecacheMesh(building.unpoweredMesh, NoctisBuildingScale, yaw);
-		m_ModelLibrary.PrecacheMesh(building.poweredMesh, NoctisBuildingScale, yaw);
+		m_ModelLibrary.PrecacheMesh(building.unpoweredMesh, NoctisBuildingScale,
+			BuildingRenderer::Yaw(building.unpoweredMesh));
+		m_ModelLibrary.PrecacheMesh(building.poweredMesh, NoctisBuildingScale,
+			BuildingRenderer::Yaw(building.poweredMesh));
 	}
 	const float directionStep = Pi / 8.0f;
 	for (int directionIndex = -8; directionIndex <= 12; ++directionIndex)
@@ -1934,7 +1975,7 @@ bool Game::IsBlockedByInteriorProps(float x,
 			prop.position.y,
 			prop.meshName,
 			prop.scale,
-			prop.rotation,
+			BuildingRenderer::Yaw(prop.meshName) + prop.rotation,
 			prop.halfWidth,
 			prop.halfHeight);
 		if (OverlapsObstacle(x, y, radius, collision))
@@ -2829,52 +2870,8 @@ void Game::RenderInterior()
 	{
 		const WorldPoint center = building.center;
 		const char* mesh = m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh;
-		const Obstacle footprint = BuildMeshCollision(center.x, center.y, mesh,
-			NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
-		Actor* buildingActor = CreateSceneActor("NoctisBuilding", center.x, center.y, 0.0f, 1,
-			center.x + center.y + footprint.halfWidth + footprint.halfHeight,
-			[this, building, mesh](const ActorTransform& transform)
-			{
-				float halfWidth = 0.0f;
-				float halfHeight = 0.0f;
-				if (m_ModelLibrary.GetMeshHalfExtents(mesh, 0.0f, halfWidth, halfHeight))
-				{
-					// Mesh loading normalizes the lowest vertex to Z=0.
-					const ScreenPoint ground = WorldToScreen(transform.x, transform.y);
-					const float yaw = building.center.x == NoctisRelayCenter.x &&
-						building.center.y == NoctisRelayCenter.y ? Pi : 0.0f;
-					m_ModelLibrary.DrawMesh(
-						m_Renderer, mesh, ground.x, ground.y, NoctisBuildingScale, yaw);
-					return;
-				}
-
-				// Match the fallback footprint when the asset file is unavailable.
-				const float left = transform.x - building.halfWidth;
-				const float right = transform.x + building.halfWidth;
-				const float top = transform.y - building.halfHeight;
-				const float bottom = transform.y + building.halfHeight;
-				const float height = 62.0f;
-				const ScreenPoint a = WorldToScreen(left, top, height);
-				const ScreenPoint b = WorldToScreen(right, top, height);
-				const ScreenPoint c = WorldToScreen(right, bottom, height);
-				const ScreenPoint d = WorldToScreen(left, bottom, height);
-				m_Renderer->DrawQuad(b, c, WorldToScreen(right, bottom),
-					WorldToScreen(right, top), 0.18f, 0.20f, 0.22f, 1.0f);
-				m_Renderer->DrawQuad(c, d, WorldToScreen(left, bottom),
-					WorldToScreen(right, bottom), 0.12f, 0.14f, 0.17f, 1.0f);
-				m_Renderer->DrawQuad(a, b, c, d, 0.24f, 0.27f, 0.29f, 1.0f);
-			});
-		const ScreenPoint ground = WorldToScreen(center.x, center.y);
-		const float footprintSpan = footprint.halfWidth + footprint.halfHeight;
-		const float projectedHalfWidth = footprintSpan * TileWidth * 0.5f;
-		const float projectedHalfHeight = footprintSpan * TileHeight * 0.5f;
-		const float roofHeight = NoctisBuildingScale *
-			m_ModelLibrary.GetGroundedMeshHeight(mesh, 62.0f / NoctisBuildingScale);
-		const float margin = TileWidth;
-		buildingActor->SetVisible(
-			std::fabs(ground.x) <= width * 0.5f + projectedHalfWidth + margin &&
-			ground.y - projectedHalfHeight <= height * 0.5f + margin &&
-			ground.y + projectedHalfHeight + roofHeight >= -height * 0.5f - margin);
+		BuildingRenderer::Draw(*this, {center, mesh, NoctisBuildingScale,
+			0.0f, building.halfWidth, building.halfHeight});
 	}
 	for (const NoctisTreePlacement& placement : NoctisTrees)
 	{
@@ -3133,8 +3130,7 @@ void Game::RenderInterior()
 				if (entry > exit || exit <= 0.0f)
 					continue;
 				const float worldToMesh = (TileWidth * 0.5f) / NoctisBuildingScale;
-				const bool relay = building.center.x == NoctisRelayCenter.x &&
-					building.center.y == NoctisRelayCenter.y;
+				const bool relay = BuildingRenderer::Yaw(buildingMesh) != 0.0f;
 				if (!m_ModelLibrary.OccludesIsometricPoint(buildingMesh,
 					dx * worldToMesh, dy * worldToMesh,
 					(baseHeight + modelHeight * 0.5f) / NoctisBuildingScale, relay))
@@ -3790,6 +3786,11 @@ void Game::CreateInteriorPropActors(const std::vector<InteriorPropPlacement>& pr
 	for (auto it = first; it != props.end() && it->position.y <= m_Player.y + rowRadius; ++it)
 	{
 		const InteriorPropPlacement& prop = *it;
+		if (BuildingRenderer::IsBuilding(prop.meshName))
+		{
+			BuildingRenderer::Draw(*this, prop);
+			continue;
+		}
 		const Obstacle footprint = BuildMeshCollision(prop.position.x, prop.position.y,
 			prop.meshName, prop.scale, prop.rotation, prop.halfWidth, prop.halfHeight);
 		if (m_Mode == FirstLevel)
@@ -3807,9 +3808,7 @@ void Game::CreateInteriorPropActors(const std::vector<InteriorPropPlacement>& pr
 			prop.position.y,
 			0.0f,
 			1,
-			prop.position.x + prop.position.y +
-				(prop.meshName.compare(0, 5, "CITY_") == 0
-					? footprint.halfWidth + footprint.halfHeight : 0.0f),
+			prop.position.x + prop.position.y,
 			[this, prop, footprint](const ActorTransform& transform)
 			{
 				const ScreenPoint screen =
@@ -4411,12 +4410,13 @@ void Game::RenderGameplayMinimap()
 	{
 		for (const InteriorPropPlacement& prop : m_LevelInteriorProps)
 		{
-			if (prop.meshName.compare(0, 5, "CITY_") != 0 ||
+			if (!BuildingRenderer::IsBuilding(prop.meshName) ||
 				std::fabs(prop.position.x - centerTileX) > radius + 7.0f ||
 				std::fabs(prop.position.y - centerTileY) > radius + 7.0f)
 				continue;
 			footprints.push_back(BuildMeshCollision(prop.position.x, prop.position.y,
-				prop.meshName, prop.scale, prop.rotation, prop.halfWidth, prop.halfHeight));
+				prop.meshName, prop.scale, BuildingRenderer::Yaw(prop.meshName) + prop.rotation,
+				prop.halfWidth, prop.halfHeight));
 		}
 	}
 	const int minX = erebus ? centerTileX - radius : std::max(-34, centerTileX - radius);

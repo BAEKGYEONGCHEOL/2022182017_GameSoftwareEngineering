@@ -168,11 +168,9 @@ void Game::GenerateFirstLevel()
 						if (Length(position.x - m_Player.x, position.y - m_Player.y) < 10.0f)
 							continue;
 						const int buildingType = variant(random);
-						// The power plant chimney geometry is authored for the relay's half-turn.
-						const float yaw = buildingType == 3 ? 3.14159265358979323846f : 0.0f;
 						m_LevelInteriorProps.push_back({
 							position,
-							buildings[buildingType], 20.0f, yaw, 2.0f, 2.0f});
+							buildings[buildingType], 20.0f, 0.0f, 2.0f, 2.0f});
 					}
 			}
 		}
