@@ -983,6 +983,12 @@ void Game::Update(float deltaSeconds)
 	if (!m_Paused)
 	{
 		m_TotalTime += deltaSeconds;
+		for (ExperienceOrb& orb : m_ExperienceOrbs)
+			orb.life -= deltaSeconds;
+		m_ExperienceOrbs.erase(
+			std::remove_if(m_ExperienceOrbs.begin(), m_ExperienceOrbs.end(),
+				[](const ExperienceOrb& orb) { return orb.life <= 0.0f; }),
+			m_ExperienceOrbs.end());
 		m_AttackCooldown = std::max(0.0f, m_AttackCooldown - deltaSeconds);
 		m_AttackFlash = std::max(0.0f, m_AttackFlash - deltaSeconds);
 		m_DodgeCooldown = std::max(0.0f, m_DodgeCooldown - deltaSeconds);
