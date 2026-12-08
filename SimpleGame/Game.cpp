@@ -4676,11 +4676,9 @@ void Game::RenderGameplayMinimap()
 			std::fabs(portal.position.y - centerTileY) > radius)
 			continue;
 		const ScreenPoint marker = project(portal.position.x, portal.position.y);
-		const float diameter = 4.0f + 2.0f * portal.size;
-		m_Renderer->DrawEllipse(marker.x, marker.y, diameter + 2.0f, diameter + 2.0f,
-			0.19f, 0.06f, 0.28f, 1.0f);
+		const float diameter = 1.0f + 3.0f * portal.size;
 		m_Renderer->DrawEllipse(marker.x, marker.y, diameter, diameter,
-			0.76f, 0.36f, 0.98f, 1.0f);
+			0.44f, 0.15f, 0.65f, 1.0f);
 	}
 	const float playerX = m_Player.x - centerTileX;
 	const float playerY = m_Player.y - centerTileY;
