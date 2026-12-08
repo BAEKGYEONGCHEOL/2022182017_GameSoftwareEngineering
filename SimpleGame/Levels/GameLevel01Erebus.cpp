@@ -152,7 +152,7 @@ void Game::UpdateFirstLevel(float deltaSeconds)
 			if (!AreLevelEnginesActive())
 				SetMessage(L"시스템 제어 장치가 감염막에 잠겨 있습니다. 보조 엔진을 모두 가동하십시오.", 4.0f);
 			else if (!AreLevelHostilesCleared())
-				SetMessage(L"항로 안전 확보 실패: 모든 공허종과 공황 분대를 처치해야 합니다.", 4.0f);
+				SetMessage(L"모든 출현구를 파괴하고 남은 공허종과 공황 분대를 처치하십시오.", 4.0f);
 			else if (!AllStoryDocumentsRead())
 				SetMessage(L"출항 전에 에레보스의 현장 기록을 모두 확인하십시오.", 4.0f);
 			else
@@ -665,6 +665,7 @@ void Game::GenerateFirstLevel()
 			m_LevelInteriorProps.push_back({position, mesh, scale, 0.0f, 1.4f, 1.1f});
 	}
 	AssignSurvivorSquads(m_LevelSurvivors);
+	CreateVoidPortals();
 	RebuildMonitoringMapCache();
 }
 

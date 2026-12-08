@@ -782,6 +782,7 @@ void Game::Reset()
 		npc.homePosition = npc.position = placeOnStreet(npc.position);
 	for (Enemy& enemy : m_Enemies)
 		enemy.homePosition = enemy.position = placeOnStreet(enemy.position);
+	CreateVoidPortals();
 	AssignSurvivorSquads(m_TutorialSurvivors);
 
 #ifdef _DEBUG
@@ -1097,8 +1098,83 @@ void Game::BeginPersonalShipTravel(int destinationShip)
 	SetMessage(L"개인 우주선 출항. 방향키로 조종하고 목적지 근처에서 E를 누르십시오.", 5.0f);
 }
 
+void Game::CreateVoidPortals()
+{
+	m_VoidPortals.clear();
+	const size_t stride = m_Mode == FirstLevel ? 8 : 1;
+	for (size_t i = 0; i < m_Enemies.size(); i += stride)
+	{
+		const int size = 1 + static_cast<int>((i / stride) % 3);
+		const WorldPoint position = m_Enemies[i].position;
+		if (m_Mode == FirstLevel &&
+			!IsFirstLevelAreaWalkable(position.x, position.y, 1.36f))
+			continue;
+		m_VoidPortals.push_back({position, size, size * 8,
+			6.0f - size + static_cast<float>(i % 5) * 0.35f});
+	}
+	m_Enemies.clear();
+}
+
+void Game::UpdateVoidPortals(float deltaSeconds)
+{
+	const auto living = std::count_if(m_Enemies.begin(), m_Enemies.end(),
+		[](const Enemy& enemy) { return enemy.health > 0; });
+	if (living >= 48)
+		return;
+	int available = 48 - static_cast<int>(living);
+	for (VoidPortal& portal : m_VoidPortals)
+	{
+		if (portal.health <= 0 || Length(portal.position.x - m_Player.x,
+			portal.position.y - m_Player.y) > 32.0f)
+			continue;
+		portal.timer -= deltaSeconds;
+		if (portal.timer > 0.0f)
+			continue;
+		portal.timer = 12.0f - portal.size * 2.0f;
+		for (int i = 0; i < portal.size && available > 0; ++i)
+		{
+			const float angle = m_TotalTime + i * (2.0f * Pi / portal.size);
+			const WorldPoint spawn = {portal.position.x + std::cos(angle),
+				portal.position.y + std::sin(angle)};
+			const bool walkable = m_Mode == FirstLevel
+				? IsFirstLevelAreaWalkable(spawn.x, spawn.y, 0.36f)
+				: CanMoveTo(spawn.x, spawn.y, 0.36f);
+			if (walkable)
+			{
+				m_Enemies.push_back({spawn, m_Mode == FirstLevel ? 3 : 2, true,
+					0.0f, spawn, angle});
+				--available;
+			}
+		}
+	}
+}
+
+void Game::DrawVoidPortals()
+{
+	for (const VoidPortal& portal : m_VoidPortals)
+	{
+		if (portal.health <= 0)
+			continue;
+		const ScreenPoint point = WorldToScreen(portal.position.x, portal.position.y);
+		if (std::fabs(point.x) > m_Renderer->Width() * 0.5f + 80.0f ||
+			std::fabs(point.y) > m_Renderer->Height() * 0.5f + 80.0f)
+			continue;
+		const float width = (0.45f + portal.size * 0.22f) * TileWidth;
+		m_Renderer->DrawEllipse(point.x, point.y, width, width * 0.5f,
+			0.48f, 0.12f, 0.72f, 0.95f);
+		m_Renderer->DrawEllipse(point.x, point.y, width * 0.72f, width * 0.35f,
+			0.14f, 0.03f, 0.26f, 1.0f);
+		m_Renderer->DrawRect(point.x, point.y + width * 0.28f, width * 0.75f, 4.0f,
+			0.16f, 0.07f, 0.22f, 1.0f);
+		const float bar = width * 0.75f * portal.health / (portal.size * 8.0f);
+		m_Renderer->DrawRect(point.x - width * 0.375f + bar * 0.5f,
+			point.y + width * 0.28f, bar, 4.0f, 0.85f, 0.43f, 1.0f, 1.0f);
+	}
+}
+
 void Game::UpdateEnemies(float deltaSeconds)
 {
+	UpdateVoidPortals(deltaSeconds);
 	std::vector<LevelSurvivor>& survivors =
 		m_Mode == FirstLevel ? m_LevelSurvivors : m_TutorialSurvivors;
 	for (size_t i = 0; i < m_Enemies.size(); ++i)
@@ -1582,6 +1658,31 @@ void Game::UpdateProjectiles(float deltaSeconds)
 		if (m_Mode == OnFoot &&
 			!CanMoveTo(projectile.position.x, projectile.position.y, 0.08f))
 			remove = true;
+
+		if (!remove && (projectile.ownerType == ProjectileOwnerPlayer ||
+			projectile.ownerType == ProjectileOwnerSurvivor))
+		{
+			VoidPortal* closest = nullptr;
+			float distance = 0.0f;
+			for (VoidPortal& portal : m_VoidPortals)
+			{
+				if (portal.health <= 0 || DistanceToSegment(portal.position,
+					projectile.previousPosition, projectile.position) > 0.45f + portal.size * 0.22f)
+					continue;
+				const float candidate = Length(portal.position.x - projectile.previousPosition.x,
+					portal.position.y - projectile.previousPosition.y);
+				if (!closest || candidate < distance)
+				{
+					closest = &portal;
+					distance = candidate;
+				}
+			}
+			if (closest)
+			{
+				closest->health -= projectile.damage;
+				remove = true;
+			}
+		}
 
 		for (size_t enemyIndex = 0;
 			projectile.ownerType == ProjectileOwnerPlayer && enemyIndex < m_Enemies.size() && !remove;
@@ -2129,6 +2230,9 @@ bool Game::IsNear(const WorldPoint& point, float distance) const
 
 bool Game::AllEnemiesDefeated() const
 {
+	for (const VoidPortal& portal : m_VoidPortals)
+		if (portal.health > 0)
+			return false;
 	for (size_t i = 0; i < m_Enemies.size(); ++i)
 		if (m_Enemies[i].health > 0)
 			return false;
@@ -2208,7 +2312,7 @@ std::wstring Game::ObjectiveText() const
 	if ((m_Mode == ShipControl || m_Mode == Transition) && m_Quest == FlyToStation)
 		return L"목표: 은하계의 중심 폐허 행성에 착륙하십시오";
 	if (m_Quest == FindCore && !AllEnemiesDefeated())
-		return L"목표: 숲길과 도시의 공허종을 처치하십시오";
+		return L"목표: 출현구를 파괴하고 남은 공허종을 처치하십시오";
 	if (m_Quest == FindCore)
 		return L"목표: 전력 코어를 회수하십시오 [E]";
 	if (m_Quest == ActivateNoctisSystems)
@@ -2225,6 +2329,18 @@ std::wstring Game::ObjectiveText() const
 std::vector<std::wstring> Game::ObjectiveLines() const
 {
 	std::vector<std::wstring> objectives;
+	const auto destroyed = std::count_if(m_VoidPortals.begin(), m_VoidPortals.end(),
+		[](const VoidPortal& portal) { return portal.health <= 0; });
+	const auto remaining = std::count_if(m_Enemies.begin(), m_Enemies.end(),
+		[](const Enemy& enemy) { return enemy.health > 0; });
+	if (m_Mode == FirstLevel || (m_Mode == OnFoot && m_Quest == FindCore && !AllEnemiesDefeated()))
+	{
+		objectives.push_back(L"모든 공허종 출현구 파괴 [" + std::to_wstring(destroyed) +
+			L"/" + std::to_wstring(m_VoidPortals.size()) + L"]");
+		objectives.push_back(L"남은 공허종 처치 [" + std::to_wstring(remaining) + L"마리]");
+		if (m_Mode == OnFoot)
+			return objectives;
+	}
 	if (m_Mode == FirstLevel)
 	{
 		if (m_Quest == BoardPersonalShipToNoctis)
@@ -2238,10 +2354,6 @@ std::vector<std::wstring> Game::ObjectiveLines() const
 			if (m_LevelEngineActive[engineIndex])
 				++activeEngineCount;
 
-		int defeatedVoidCount = 0;
-		for (size_t enemyIndex = 0; enemyIndex < m_Enemies.size(); ++enemyIndex)
-			if (m_Enemies[enemyIndex].health <= 0)
-				++defeatedVoidCount;
 
 		int hostilePanicTotal = 0;
 		int defeatedPanicCount = 0;
@@ -2262,10 +2374,6 @@ std::vector<std::wstring> Game::ObjectiveLines() const
 
 		objectives.push_back(std::wstring(activeEngineCount == ErebusEngineCount ? L"[완료] " : L"[진행] ") +
 			L"보조 엔진 가동  [" + std::to_wstring(activeEngineCount) + L"/" + std::to_wstring(ErebusEngineCount) + L"]");
-		objectives.push_back(
-			std::wstring(defeatedVoidCount == static_cast<int>(m_Enemies.size()) ? L"[완료] " : L"[진행] ") +
-			L"공허종 제압  [" + std::to_wstring(defeatedVoidCount) + L"/" +
-			std::to_wstring(m_Enemies.size()) + L"]");
 		objectives.push_back(std::wstring(defeatedPanicCount == hostilePanicTotal ? L"[완료] " : L"[진행] ") +
 			L"적대 공황 생존자 제압  [" + std::to_wstring(defeatedPanicCount) + L"/" +
 			std::to_wstring(hostilePanicTotal) + L"]");
@@ -2762,6 +2870,7 @@ void Game::RenderInterior()
 		}
 	}
 
+	DrawVoidPortals();
 	for (const NoctisBuilding& building : NoctisBuildings)
 	{
 		const WorldPoint center = building.center;
@@ -3803,6 +3912,7 @@ void Game::RenderFirstLevel()
 			screen.x, screen.y, TileWidth, TileHeight, shade, shade, shade + 0.02f, 1.0f);
 	}
 
+	DrawVoidPortals();
 	CreateInteriorPropActors(m_LevelInteriorProps);
 	CreatePersonalShipInteriorActors(FirstLevelPersonalShipDockPosition);
 

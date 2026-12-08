@@ -256,6 +256,9 @@ class Game
 	bool IsTutorialAreaWalkable(float x, float y, float radius) const;
 	bool IsNear(const WorldPoint& point, float distance) const;
 	bool AllEnemiesDefeated() const;
+	void CreateVoidPortals();
+	void UpdateVoidPortals(float deltaSeconds);
+	void DrawVoidPortals();
 	bool AllStoryDocumentsRead() const;
 	bool AreLevelEnginesActive() const;
 	bool AreLevelHostilesCleared() const;
@@ -349,6 +352,14 @@ class Game
 	std::vector<Obstacle> m_Obstacles;
 	std::vector<InteriorPropPlacement> m_LevelInteriorProps;
 	std::vector<Enemy> m_Enemies;
+	struct VoidPortal
+	{
+		WorldPoint position;
+		int size;
+		int health;
+		float timer;
+	};
+	std::vector<VoidPortal> m_VoidPortals;
 	std::vector<NeutralNpc> m_NeutralNpcs;
 	std::vector<LevelSurvivor> m_TutorialSurvivors;
 	std::vector<Projectile> m_Projectiles;
