@@ -879,6 +879,24 @@ public:
 				const auto groundPoint = game.WorldToScreen(transform.x, transform.y);
 				game.m_ModelLibrary.DrawMesh(game.m_Renderer, prop.meshName,
 					groundPoint.x, groundPoint.y, prop.scale, yaw);
+				if (prop.meshName.find("_Burning") != std::string::npos)
+				{
+					const float roofHeight = prop.scale *
+						game.m_ModelLibrary.GetGroundedMeshHeight(prop.meshName, 3.0f);
+					for (int i = 0; i < 3; ++i)
+					{
+						const float x = groundPoint.x + (i - 1) * prop.scale;
+						const float y = groundPoint.y + roofHeight * (0.48f + i * 0.1f);
+						const float flicker = std::sin(game.m_TotalTime * 11.0f + i * 2.3f);
+						game.m_Renderer->DrawEllipse(x, y + 8.0f, 36.0f, 36.0f,
+							1.0f, 0.26f, 0.04f, 0.22f);
+						game.m_Renderer->DrawTriangle({x - 9.0f, y}, {x + 9.0f, y},
+							{x + flicker * 6.0f, y + 28.0f + flicker * 6.0f},
+							1.0f, 0.35f, 0.06f, 0.9f);
+						game.m_Renderer->DrawTriangle({x - 4.0f, y}, {x + 4.0f, y},
+							{x + flicker * 3.0f, y + 16.0f}, 1.0f, 0.86f, 0.25f, 1.0f);
+					}
+				}
 			})->SetVisible(true);
 	}
 };
@@ -1040,6 +1058,11 @@ void Game::Update(float deltaSeconds)
 					m_LevelWeaponCollected = true;
 					SetMessage(L"에레보스 행성 착륙 완료. 외곽 도시를 탐색하십시오.", 5.0f);
 				}
+				else if (m_CurrentShip == 3 && m_Quest == FlyToAsterion)
+				{
+					m_Mode = Complete;
+					SetMessage(L"아스테리온에 도착했습니다. 지상 구역은 준비 중입니다.", 6.0f);
+				}
 				else if (m_CurrentShip == 0 && m_Quest == ReturnToNoctis)
 				{
 					m_Mode = OnFoot;
@@ -1120,6 +1143,40 @@ const wchar_t* Game::FixedShipName(int shipIndex) const
 	return L"노크티스";
 }
 
+void Game::InteractWithErebus()
+{
+	for (auto& document : m_StoryDocuments)
+	{
+		if (!IsNear(document.position, 1.6f))
+			continue;
+		if (!AreLevelHostilesCleared())
+		{
+			SetMessage(L"출현구와 남은 적을 먼저 제압하십시오.", 2.5f);
+			return;
+		}
+		const wchar_t* records[] = {
+			L"현장 기록: 군은 공허종 영역으로 정찰대를 먼저 보냈다.",
+			L"피난 기록: 시민들은 첫 교전이 우리 항로 밖에서 시작됐다고 증언했다.",
+			L"통신 기록: 사건의 원본 자료는 아스테리온으로 이송됐다."};
+		document.read = true;
+		SetDialogue(records[document.documentId], document.position, 5.0f);
+		return;
+	}
+	if (AllStoryDocumentsRead() && IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
+	{
+		m_Quest = FlyToAsterion;
+		BeginPersonalShipTravel(3);
+		return;
+	}
+	for (auto& npc : m_LevelSurvivors)
+		if (npc.health > 0 && !npc.confused && IsNear(npc.position, 1.4f))
+		{
+			SetDialogue(L"생존자: 불길이 번지고 있어요. 저 사람들은 우리까지 적으로 봐요.",
+				npc.position, 4.0f);
+			return;
+		}
+}
+
 void Game::BeginPersonalShipTravel(int destinationShip)
 {
 	m_TravelDestinationShip = destinationShip;
@@ -1177,7 +1234,15 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 			const bool walkable = m_Mode == FirstLevel
 				? IsFirstLevelAreaWalkable(spawn.x, spawn.y, 0.36f)
 				: CanMoveTo(spawn.x, spawn.y, 0.36f);
-			if (walkable)
+			const auto nearby = [&](const auto& actor) {
+				return actor.health > 0 && Length(spawn.x - actor.position.x,
+					spawn.y - actor.position.y) < 0.85f;
+			};
+			const auto& survivors = m_Mode == FirstLevel ? m_LevelSurvivors : m_TutorialSurvivors;
+			if (walkable && Length(spawn.x - m_Player.x, spawn.y - m_Player.y) >= 0.85f &&
+				!std::any_of(m_Enemies.begin(), m_Enemies.end(), nearby) &&
+				!std::any_of(survivors.begin(), survivors.end(), nearby) &&
+				(m_Mode == FirstLevel || !std::any_of(m_NeutralNpcs.begin(), m_NeutralNpcs.end(), nearby)))
 			{
 				m_Enemies.push_back({spawn, m_Mode == FirstLevel ? 3 : 2, true,
 					0.0f, spawn, angle});
@@ -2089,8 +2154,6 @@ bool Game::IsBlockedByInteriorFixture(
 {
 	if (firstLevel && IsBlockedByInteriorProps(x, y, radius, m_LevelInteriorProps))
 		return true;
-	if (firstLevel)
-		return false;
 
 	const WorldPoint dockPosition = firstLevel ?
 		FirstLevelPersonalShipDockPosition : TutorialPersonalShipDockPosition;
@@ -2481,7 +2544,8 @@ ScreenPoint Game::WorldToScreen(float x, float y, float height) const
 std::wstring Game::ObjectiveText() const
 {
 	if (m_Mode == Complete)
-		return L"은하계의 중심 폐허 행성 착륙: 다음 장으로 이어지는 항로를 확보했습니다";
+		return m_CurrentShip == 3 ? L"아스테리온 도착 · 지상 구역 준비 중"
+			: L"은하계의 중심 폐허 행성 착륙: 다음 장으로 이어지는 항로를 확보했습니다";
 	if (m_Mode == FirstLevel)
 	{
 		if (m_Quest == BoardPersonalShipToNoctis)
@@ -2528,7 +2592,19 @@ std::vector<std::wstring> Game::ObjectiveLines() const
 			return objectives;
 	}
 	if (m_Mode == FirstLevel)
-		return {L"에레보스 · 외곽 도시와 황폐한 지형을 탐색하십시오"};
+	{
+		const auto hostile = std::count_if(m_LevelSurvivors.begin(), m_LevelSurvivors.end(),
+			[](const LevelSurvivor& npc) { return npc.confused && npc.health > 0; });
+		const auto read = std::count_if(m_StoryDocuments.begin(), m_StoryDocuments.end(),
+			[](const StoryDocument& document) { return document.read; });
+		return {
+			L"공허종 출현구 파괴 [" + std::to_wstring(destroyed) + L"/" + std::to_wstring(m_VoidPortals.size()) + L"]",
+			L"남은 공허종 처치 [" + std::to_wstring(remaining) + L"]",
+			L"적대 생존자 제압 [" + std::to_wstring(hostile) + L"명 남음]",
+			L"현장 자료 조사 [" + std::to_wstring(read) + L"/" + std::to_wstring(m_StoryDocuments.size()) + L"]",
+			AllStoryDocumentsRead() ? L"개인 우주선에서 아스테리온으로 출항 [E]" : L"적 제압 후 현장 자료 조사 가능"
+		};
+	}
 	objectives.push_back(ObjectiveText());
 	return objectives;
 }
@@ -2578,7 +2654,7 @@ std::string Game::BuildMonitoringJson() const
 		: (m_CoreRecovered ? "secured" : "emergency");
 	const std::string erebusStatus = !erebusGenerated
 		? "unvisited"
-		: (m_CurrentShip == 1 ? "current_exploration" : "exploration");
+		: (AreLevelHostilesCleared() ? "secured" : (m_CurrentShip == 1 ? "current_contested" : "contested"));
 	const std::string stationStatus = m_CurrentShip == 2 ? "current_reached" : "unvisited";
 
 	std::ostringstream json;
@@ -2834,7 +2910,20 @@ std::wstring Game::InteractionText() const
 			return L"[E] 노크티스에 착륙";
 		if (m_TravelDestinationShip == 2)
 			return L"[E] 은하계의 중심 폐허 행성에 착륙";
+		if (m_TravelDestinationShip == 3)
+			return L"[E] 아스테리온에 도착";
 		return L"[E] 에레보스에 착륙";
+	}
+	if (m_Mode == FirstLevel)
+	{
+		for (const auto& document : m_StoryDocuments)
+			if (IsNear(document.position, 1.6f))
+				return AreLevelHostilesCleared() ? L"[E] 현장 자료 읽기" : L"현장 자료 · 적 제압 후 조사 가능";
+		if (AllStoryDocumentsRead() && IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
+			return L"[E] 아스테리온으로 출항";
+		for (const auto& npc : m_LevelSurvivors)
+			if (npc.health > 0 && !npc.confused && IsNear(npc.position, 1.4f))
+				return L"[E] 생존자와 대화";
 	}
 	if (m_Mode != OnFoot)
 		return L"";
@@ -3914,6 +4003,31 @@ void Game::RenderFirstLevel()
 	}
 	CreateInteriorPropActors(m_LevelInteriorProps);
 	DrawVoidPortals();
+	CreatePersonalShipInteriorActors(FirstLevelPersonalShipDockPosition);
+	for (size_t i = 0; i < m_LevelSurvivors.size(); ++i)
+	{
+		const auto& npc = m_LevelSurvivors[i];
+		CreateSceneActor("ErebusSurvivor", npc.position.x, npc.position.y, 0.0f, 1,
+			npc.position.x + npc.position.y,
+			[this, i](const ActorTransform&) { DrawLevelSurvivor(m_LevelSurvivors[i], i); });
+	}
+	for (const Enemy& enemy : m_Enemies)
+	{
+		if (enemy.health <= 0 && enemy.healthBarUntil <= m_TotalTime)
+			continue;
+		CreateSceneActor("ErebusVoid", enemy.position.x, enemy.position.y, 0.0f, 1,
+			enemy.position.x + enemy.position.y, [this, enemy](const ActorTransform&) {
+				DrawCharacter(enemy.position, 0.62f, 0.08f, 0.72f, true,
+					enemy.facingDirection, enemy.moving, enemy.health <= 0);
+			});
+	}
+	for (const auto& document : m_StoryDocuments)
+		CreateSceneActor("ErebusRecord", document.position.x, document.position.y, 0.0f, 1,
+			document.position.x + document.position.y, [this, document](const ActorTransform& transform) {
+				const auto p = WorldToScreen(transform.x, transform.y);
+				m_ModelLibrary.DrawMesh(m_Renderer, document.read ? "replacement_document_read" :
+					"replacement_document_unread", p.x, p.y, 25.0f);
+			});
 
 	CreateSceneActor("Player",
 		m_Player.x,
@@ -4362,14 +4476,14 @@ void Game::RenderInterface()
 		m_Renderer->DrawRect(0.0f, height * 0.27f, 470.0f, 105.0f, 0.01f, 0.02f, 0.035f, 0.94f);
 		m_Renderer->DrawString(-115.0f,
 			height * 0.27f + 20.0f,
-			L"퀘스트 완료: 마지막 항로",
+			m_CurrentShip == 3 ? L"에레보스 임무 완료" : L"퀘스트 완료: 마지막 항로",
 			0.32f,
 			0.90f,
 			0.92f,
 			1.0f);
 		m_Renderer->DrawString(-175.0f,
 			height * 0.27f - 8.0f,
-			L"새 목표: 구조 신호의 근원을 조사하십시오",
+			m_CurrentShip == 3 ? L"아스테리온 지상 구역 준비 중" : L"새 목표: 구조 신호의 근원을 조사하십시오",
 			0.70f,
 			0.72f,
 			0.82f,

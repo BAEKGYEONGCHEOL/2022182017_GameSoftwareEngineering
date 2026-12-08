@@ -120,7 +120,12 @@ void Game::UpdateFirstLevel(float deltaSeconds)
 
 	if (m_MousePressed)
 		HandleAttack();
+	UpdateEnemies(deltaSeconds);
+	UpdateLevelSurvivors(deltaSeconds);
 	UpdateProjectiles(deltaSeconds);
+	ApplyStatInput();
+	if (m_KeyPressed['e'] || m_KeyPressed['E'])
+		InteractWithErebus();
 	if ((m_KeyPressed['r'] || m_KeyPressed['R']) &&
 		m_ReloadTimer <= 0.0f && m_AmmoInMagazine < 12)
 	{
@@ -221,6 +226,49 @@ void Game::GenerateFirstLevel()
 		[](const InteriorPropPlacement& a, const InteriorPropPlacement& b) {
 			return a.position.y < b.position.y;
 		});
+	std::vector<WorldPoint> occupied = {m_Player, {-57.0f, -57.0f}};
+	auto place = [&](WorldPoint preferred, float clearance, const auto& add)
+	{
+		for (int ring = 0; ring <= 24; ++ring)
+			for (int y = -ring; y <= ring; ++y)
+				for (int x = -ring; x <= ring; ++x)
+				{
+					if (std::max(std::abs(x), std::abs(y)) != ring)
+						continue;
+					const WorldPoint point = {preferred.x + x, preferred.y + y};
+					if (!IsFirstLevelAreaWalkable(point.x, point.y, clearance) ||
+						std::any_of(occupied.begin(), occupied.end(), [&](const WorldPoint& other) {
+							return Length(point.x - other.x, point.y - other.y) < 4.0f;
+						}))
+						continue;
+					add(point);
+					occupied.push_back(point);
+					return;
+				}
+	};
+	const WorldPoint portalSites[] = {{-35.0f, -30.0f}, {1.0f, -40.0f},
+		{25.0f, 3.0f}, {-20.0f, 36.0f}, {32.0f, 43.0f}, {-82.0f, 15.0f}};
+	for (int i = 0; i < 6; ++i)
+	{
+		const int size = i % 3 + 1;
+		place(portalSites[i], 1.8f, [&](WorldPoint point) {
+			m_VoidPortals.push_back({point, size, size * 8, 12.0f - size + i});
+		});
+	}
+	for (int i = 0; i < 12; ++i)
+	{
+		const bool hostile = i >= 6;
+		place({-57.0f + (i % 4) * 16.0f, -48.0f + (i / 4) * 23.0f}, 0.8f,
+			[&](WorldPoint point) {
+				m_LevelSurvivors.push_back({point, i, false, i % 6,
+					i == 5 ? 0.0f : 3.0f, 0.7f, 0.0f, 0.0f,
+					point, hostile, hostile, {1.0f, 0.0f}, -1});
+			});
+	}
+	AssignSurvivorSquads(m_LevelSurvivors);
+	for (int i = 0; i < 3; ++i)
+		place({-38.0f + i * 25.0f, -15.0f + i * 20.0f}, 0.65f,
+			[&](WorldPoint point) { m_StoryDocuments.push_back({point, i, false}); });
 	RebuildMonitoringMapCache();
 }
 

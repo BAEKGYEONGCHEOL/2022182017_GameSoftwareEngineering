@@ -215,6 +215,7 @@ class Game
 		AllocateStats,
 		FirstLevelComplete,
 		ExploreErebus,
+		FlyToAsterion,
 		BoardPersonalShipToNoctis,
 		ReturnToNoctis,
 		BoardPersonalShipToStation,
@@ -229,6 +230,7 @@ class Game
 	void UpdateLevelSurvivors(float deltaSeconds);
 	void AssignSurvivorSquads(std::vector<LevelSurvivor>& survivors);
 	void UpdateProjectiles(float deltaSeconds);
+	void InteractWithErebus();
 	void UpdateFirstLevel(float deltaSeconds);
 	void GenerateFirstLevel();
 	bool IsFirstLevelConnected(const std::vector<int>& tiles) const;
