@@ -789,7 +789,14 @@ void Game::Reset()
 		for (size_t i = 0; i < m_Asteroids.size(); ++i)
 			RespawnAsteroid(m_Asteroids[i], i);
 	}
-	RebuildMonitoringMapCache();
+	m_CurrentShip = 1;
+	m_TravelDestinationShip = 1;
+	m_Mode = FirstLevel;
+	m_Quest = ExploreErebus;
+	m_ShipPosition = FixedShipPosition(m_CurrentShip);
+	m_PreviousShipPosition = m_ShipPosition;
+	GenerateFirstLevel();
+	SetMessage(L"에레보스 행성 착륙 완료. 외곽 도시를 탐색하십시오.", 5.0f);
 }
 
 void Game::Resize(int width, int height)
@@ -1909,9 +1916,11 @@ bool Game::IsBlockedByInteriorProps(float x,
 	float radius,
 	const std::vector<InteriorPropPlacement>& props) const
 {
-	for (size_t propIndex = 0; propIndex < props.size(); ++propIndex)
+	const auto first = std::lower_bound(props.begin(), props.end(), y - radius - 12.0f,
+		[](const InteriorPropPlacement& prop, float row) { return prop.position.y < row; });
+	for (auto it = first; it != props.end() && it->position.y <= y + radius + 12.0f; ++it)
 	{
-		const InteriorPropPlacement& prop = props[propIndex];
+		const InteriorPropPlacement& prop = *it;
 		if (std::fabs(x - prop.position.x) > radius + 12.0f ||
 			std::fabs(y - prop.position.y) > radius + 12.0f)
 			continue;
@@ -2822,7 +2831,7 @@ void Game::RenderInterior()
 		const char* mesh = m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh;
 		const Obstacle footprint = BuildMeshCollision(center.x, center.y, mesh,
 			NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
-		CreateSceneActor("NoctisBuilding", center.x, center.y, 0.0f, 1,
+		Actor* buildingActor = CreateSceneActor("NoctisBuilding", center.x, center.y, 0.0f, 1,
 			center.x + center.y + footprint.halfWidth + footprint.halfHeight,
 			[this, building, mesh](const ActorTransform& transform)
 			{
@@ -2855,6 +2864,17 @@ void Game::RenderInterior()
 					WorldToScreen(right, bottom), 0.12f, 0.14f, 0.17f, 1.0f);
 				m_Renderer->DrawQuad(a, b, c, d, 0.24f, 0.27f, 0.29f, 1.0f);
 			});
+		const ScreenPoint ground = WorldToScreen(center.x, center.y);
+		const float footprintSpan = footprint.halfWidth + footprint.halfHeight;
+		const float projectedHalfWidth = footprintSpan * TileWidth * 0.5f;
+		const float projectedHalfHeight = footprintSpan * TileHeight * 0.5f;
+		const float roofHeight = NoctisBuildingScale *
+			m_ModelLibrary.GetGroundedMeshHeight(mesh, 62.0f / NoctisBuildingScale);
+		const float margin = TileWidth;
+		buildingActor->SetVisible(
+			std::fabs(ground.x) <= width * 0.5f + projectedHalfWidth + margin &&
+			ground.y - projectedHalfHeight <= height * 0.5f + margin &&
+			ground.y + projectedHalfHeight + roofHeight >= -height * 0.5f - margin);
 	}
 	for (const NoctisTreePlacement& placement : NoctisTrees)
 	{
@@ -3762,37 +3782,42 @@ void Game::DrawLevelSurvivor(const LevelSurvivor& survivor, size_t survivorIndex
 
 void Game::CreateInteriorPropActors(const std::vector<InteriorPropPlacement>& props)
 {
-	for (size_t propIndex = 0; propIndex < props.size(); ++propIndex)
+	const float horizontalLimit = m_Renderer->Width() * 0.5f + TileWidth;
+	const float verticalLimit = m_Renderer->Height() * 0.5f + TileWidth;
+	const float rowRadius = horizontalLimit / TileWidth + verticalLimit / TileHeight + 30.0f;
+	const auto first = std::lower_bound(props.begin(), props.end(), m_Player.y - rowRadius,
+		[](const InteriorPropPlacement& prop, float row) { return prop.position.y < row; });
+	for (auto it = first; it != props.end() && it->position.y <= m_Player.y + rowRadius; ++it)
 	{
-		const InteriorPropPlacement prop = props[propIndex];
+		const InteriorPropPlacement& prop = *it;
+		const Obstacle footprint = BuildMeshCollision(prop.position.x, prop.position.y,
+			prop.meshName, prop.scale, prop.rotation, prop.halfWidth, prop.halfHeight);
 		if (m_Mode == FirstLevel)
 		{
 			const ScreenPoint screen = WorldToScreen(prop.position.x, prop.position.y);
-			if (std::fabs(screen.x) > m_Renderer->Width() * 0.5f + 120.0f ||
-				std::fabs(screen.y) > m_Renderer->Height() * 0.5f + 120.0f)
+			const float span = footprint.halfWidth + footprint.halfHeight;
+			const float meshHeight = prop.scale * m_ModelLibrary.GetGroundedMeshHeight(prop.meshName, 0.0f);
+			if (std::fabs(screen.x) > horizontalLimit + span * TileWidth * 0.5f ||
+				screen.y - span * TileHeight * 0.5f > verticalLimit ||
+				screen.y + span * TileHeight * 0.5f + meshHeight < -verticalLimit)
 				continue;
 		}
-		CreateSceneActor("InteriorProp",
+		Actor* actor = CreateSceneActor("InteriorProp",
 			prop.position.x,
 			prop.position.y,
 			0.0f,
 			1,
-			prop.position.x + prop.position.y,
-			[this, prop](const ActorTransform& transform)
+			prop.position.x + prop.position.y +
+				(prop.meshName.compare(0, 5, "CITY_") == 0
+					? footprint.halfWidth + footprint.halfHeight : 0.0f),
+			[this, prop, footprint](const ActorTransform& transform)
 			{
 				const ScreenPoint screen =
 					WorldToScreen(transform.x, transform.y, transform.height);
-				const Obstacle collision = BuildMeshCollision(transform.x,
-					transform.y,
-					prop.meshName,
-					prop.scale,
-					prop.rotation,
-					prop.halfWidth,
-					prop.halfHeight);
 				const float shadowWidth =
-					(collision.halfWidth + collision.halfHeight) * TileWidth * 0.86f;
+					(footprint.halfWidth + footprint.halfHeight) * TileWidth * 0.86f;
 				const float shadowHeight = std::max(8.0f,
-					(collision.halfWidth + collision.halfHeight) * TileHeight * 0.32f);
+					(footprint.halfWidth + footprint.halfHeight) * TileHeight * 0.32f);
 				m_Renderer->DrawSoftShadow(
 					screen.x, screen.y - 2.0f, shadowWidth, shadowHeight, 0.80f);
 				m_ModelLibrary.DrawMesh(m_Renderer,
@@ -3802,6 +3827,8 @@ void Game::CreateInteriorPropActors(const std::vector<InteriorPropPlacement>& pr
 					prop.scale,
 					prop.rotation);
 			});
+		if (m_Mode == FirstLevel)
+			actor->SetVisible(true);
 	}
 }
 
@@ -3859,9 +3886,9 @@ void Game::RenderFirstLevel()
 			const int type = m_FirstLevelTiles[(y + half) * m_FirstLevelSize + x + half];
 			const float shade = ((x * x + y * y) % 5) * 0.006f;
 			m_Renderer->DrawDiamond(screen.x, screen.y, TileWidth, TileHeight,
-				(type == 3 ? 0.23f : type == 2 ? 0.18f : 0.09f) + shade,
-				(type == 3 ? 0.19f : type == 2 ? 0.17f : 0.23f) + shade,
-				(type == 3 ? 0.13f : type == 2 ? 0.20f : 0.13f), 1.0f);
+				(type == 3 ? 0.77f : type == 2 ? 0.18f : 0.09f) + shade,
+				(type == 3 ? 0.62f : type == 2 ? 0.17f : 0.23f) + shade,
+				(type == 3 ? 0.16f : type == 2 ? 0.20f : 0.13f), 1.0f);
 		}
 	}
 	CreateInteriorPropActors(m_LevelInteriorProps);
@@ -4413,14 +4440,14 @@ void Game::RenderGameplayMinimap()
 			{
 				terrain = erebus
 					? (m_FirstLevelTiles[(y + m_FirstLevelSize / 2) * m_FirstLevelSize +
-						x + m_FirstLevelSize / 2] == 1 ? 1 : 2)
+						x + m_FirstLevelSize / 2])
 					: (IsNoctisUrban(x, y) ? 2 : 1);
 				for (const Obstacle& footprint : footprints)
 				{
 					if (std::fabs(x - footprint.x) <= footprint.halfWidth &&
 						std::fabs(y - footprint.y) <= footprint.halfHeight)
 					{
-						terrain = 3;
+						terrain = 4;
 						break;
 					}
 				}
@@ -4429,12 +4456,13 @@ void Game::RenderGameplayMinimap()
 				continue;
 			if (previous != 0)
 			{
-				const bool building = previous == 3;
+				const bool building = previous == 4;
 				m_Renderer->DrawQuad(project(runStart - 0.5f, y - 0.5f),
 					project(x - 0.5f, y - 0.5f), project(x - 0.5f, y + 0.5f),
 					project(runStart - 0.5f, y + 0.5f),
-					building ? 0.55f : 0.14f, building ? 0.57f : 0.31f,
-					building ? 0.62f : previous == 2 ? 0.37f : 0.18f, 1.0f);
+					building ? 0.55f : previous == 3 ? 0.79f : 0.14f,
+					building ? 0.57f : previous == 3 ? 0.65f : 0.31f,
+					building ? 0.62f : previous == 3 ? 0.17f : previous == 2 ? 0.37f : 0.18f, 1.0f);
 			}
 			runStart = x;
 			previous = terrain;

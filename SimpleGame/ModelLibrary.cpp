@@ -151,7 +151,53 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 					scale * heightScale;
 		}
 	}
-	for (const MeshTriangle& triangle : mesh->second)
+	// Long roof and façade faces can straddle chimneys and rubble in depth.
+	// Split all city buildings before projection so both levels use the same
+	// cached painter order, including intact and unpowered buildings.
+	std::vector<MeshTriangle> splitFaces;
+	const bool cityBuilding = meshName.compare(0, 5, "CITY_") == 0;
+	if (cityBuilding)
+	{
+		splitFaces = mesh->second;
+		for (size_t i = 0; i < splitFaces.size();)
+		{
+			const MeshTriangle triangle = splitFaces[i];
+			int edge = -1;
+			float longestSquared = 1.0f;
+			for (int a = 0; a < 3; ++a)
+			{
+				const int b = (a + 1) % 3;
+				float squared = 0.0f;
+				for (int axis = 0; axis < 3; ++axis)
+				{
+					const float delta = triangle.positions[a * 3 + axis] -
+						triangle.positions[b * 3 + axis];
+					squared += delta * delta;
+				}
+				if (squared > longestSquared)
+				{
+					longestSquared = squared;
+					edge = a;
+				}
+			}
+			if (edge < 0)
+			{
+				++i;
+				continue;
+			}
+			const int a = edge * 3;
+			const int b = ((edge + 1) % 3) * 3;
+			MeshTriangle other = triangle;
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				const float midpoint = (triangle.positions[a + axis] + triangle.positions[b + axis]) * 0.5f;
+				splitFaces[i].positions[b + axis] = midpoint;
+				other.positions[a + axis] = midpoint;
+			}
+			splitFaces.push_back(other);
+		}
+	}
+	for (const MeshTriangle& triangle : (cityBuilding ? splitFaces : mesh->second))
 	{
 		ColoredTriangle rendered = {};
 		float rotatedPositions[9] = {};

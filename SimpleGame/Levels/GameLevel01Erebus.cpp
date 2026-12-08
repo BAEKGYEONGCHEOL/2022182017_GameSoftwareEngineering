@@ -160,19 +160,51 @@ void Game::GenerateFirstLevel()
 			const bool district = x >= -400 && x < 400 && y >= -400 && y < 400;
 			if (district)
 			{
-				m_LevelInteriorProps.push_back({{x + 23.0f, y + 42.0f},
-					buildings[variant(random)], 20.0f, 0.0f, 2.0f, 2.0f});
-				m_LevelInteriorProps.push_back({{x + 55.0f, y + 55.0f},
-					buildings[variant(random)], 20.0f, 0.0f, 2.0f, 2.0f});
+				for (int row = 0; row < 3; ++row)
+					for (int column = 0; column < 3; ++column)
+					{
+						const WorldPoint position = {x + 19.0f + column * 20.0f + jitter(random),
+							y + 21.0f + row * 20.0f + jitter(random)};
+						if (Length(position.x - m_Player.x, position.y - m_Player.y) < 10.0f)
+							continue;
+						const int buildingType = variant(random);
+						// The power plant chimney geometry is authored for the relay's half-turn.
+						const float yaw = buildingType == 3 ? 3.14159265358979323846f : 0.0f;
+						m_LevelInteriorProps.push_back({
+							position,
+							buildings[buildingType], 20.0f, yaw, 2.0f, 2.0f});
+					}
 			}
-			const int treeRows = district ? 1 : 3;
-			for (int row = 0; row < treeRows; ++row)
-				for (int column = 0; column < 3; ++column)
-					m_LevelInteriorProps.push_back({
-						{x + 15.0f + column * 19.0f + jitter(random),
-						 y + 16.0f + row * 19.0f + jitter(random)},
-						trees[variant(random)], 16.0f, 0.0f, 0.26f, 0.26f});
 		}
+
+	// One planting candidate per 4×4 cell. Keep a clear route around each trunk.
+	std::bernoulli_distribution plantTree(0.40);
+	const auto buildingsEnd = m_LevelInteriorProps.size();
+	for (int y = -half + 2; y < half; y += 4)
+		for (int x = -half + 2; x < half; x += 4)
+		{
+			if (std::abs(x % 80) <= 7 || std::abs(y % 80) <= 7 ||
+				Length(x - m_Player.x, y - m_Player.y) < 6.0f || !plantTree(random))
+				continue;
+			bool nearBuilding = false;
+			for (size_t i = 0; i < buildingsEnd; ++i)
+			{
+				const auto& building = m_LevelInteriorProps[i];
+				if (std::fabs(x - building.position.x) <= 9.0f &&
+					std::fabs(y - building.position.y) <= 9.0f)
+				{
+					nearBuilding = true;
+					break;
+				}
+			}
+			if (!nearBuilding)
+				m_LevelInteriorProps.push_back({{static_cast<float>(x), static_cast<float>(y)},
+					trees[variant(random)], 16.0f, 0.0f, 0.26f, 0.26f});
+		}
+	std::stable_sort(m_LevelInteriorProps.begin(), m_LevelInteriorProps.end(),
+		[](const InteriorPropPlacement& a, const InteriorPropPlacement& b) {
+			return a.position.y < b.position.y;
+		});
 	RebuildMonitoringMapCache();
 }
 
