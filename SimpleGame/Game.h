@@ -129,6 +129,17 @@ struct LevelSurvivor
 	WorldPoint aimDirection;
 	int squadId;
 	float healthBarUntil = 0.0f;
+	WorldPoint fleeFrom = {};
+	float fleeUntil = 0.0f;
+
+	void FleeFrom(WorldPoint threat, float now)
+	{
+		if (!confused && health > 0.0f)
+		{
+			fleeFrom = threat;
+			fleeUntil = now + 2.0f;
+		}
+	}
 };
 
 struct MagazinePickup
@@ -367,11 +378,21 @@ class Game
 	std::vector<Enemy> m_Enemies;
 	struct VoidPortal
 	{
+		VoidPortal(WorldPoint position, int size, int health, float timer,
+			const ModelLibrary& models);
+		const char* MeshName() const;
+		float MeshScale() const;
+		bool IsHitBy(const WorldPoint& start, const WorldPoint& end) const;
+
 		WorldPoint position;
 		int size;
 		int health;
 		float timer;
 		float healthBarUntil = 0.0f;
+
+	  private:
+		float hitHalfWidth;
+		float hitHalfHeight;
 	};
 	std::vector<VoidPortal> m_VoidPortals;
 	std::vector<NeutralNpc> m_NeutralNpcs;

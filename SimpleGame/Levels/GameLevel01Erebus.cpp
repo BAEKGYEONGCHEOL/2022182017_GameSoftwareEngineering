@@ -173,6 +173,13 @@ void Game::GenerateFirstLevel()
 			return a.position.y < b.position.y;
 		});
 	std::vector<WorldPoint> occupied = {m_Player, {-57.0f, -57.0f}};
+	auto canPlace = [&](WorldPoint point, float clearance)
+	{
+		return IsFirstLevelAreaWalkable(point.x, point.y, clearance) &&
+			std::none_of(occupied.begin(), occupied.end(), [&](const WorldPoint& other) {
+				return Length(point.x - other.x, point.y - other.y) < 4.0f;
+			});
+	};
 	auto place = [&](WorldPoint preferred, float clearance, const auto& add)
 	{
 		for (int ring = 0; ring <= 24; ++ring)
@@ -182,39 +189,75 @@ void Game::GenerateFirstLevel()
 					if (std::max(std::abs(x), std::abs(y)) != ring)
 						continue;
 					const WorldPoint point = {preferred.x + x, preferred.y + y};
-					if (!IsFirstLevelAreaWalkable(point.x, point.y, clearance) ||
-						std::any_of(occupied.begin(), occupied.end(), [&](const WorldPoint& other) {
-							return Length(point.x - other.x, point.y - other.y) < 4.0f;
-						}))
+					if (!canPlace(point, clearance))
 						continue;
-					add(point);
+					if (!add(point))
+						continue;
 					occupied.push_back(point);
 					return;
 				}
 	};
 	const WorldPoint portalSites[] = {{-35.0f, -30.0f}, {1.0f, -40.0f},
-		{25.0f, 3.0f}, {-20.0f, 36.0f}, {32.0f, 43.0f}, {-82.0f, 15.0f}};
-	for (int i = 0; i < 6; ++i)
-	{
-		const int size = i % 3 + 1;
-		place(portalSites[i], 1.8f, [&](WorldPoint point) {
-			m_VoidPortals.push_back({point, size, size * 8, 12.0f - size + i});
-		});
-	}
+		{25.0f, 3.0f}, {-20.0f, 36.0f}, {32.0f, 43.0f}, {-82.0f, 15.0f},
+		{-45.0f, 1.0f}, {43.0f, -2.0f}, {1.0f, 59.0f},
+		{-79.0f, -43.0f}, {78.0f, 22.0f}, {22.0f, -81.0f}};
 	for (int i = 0; i < 12; ++i)
 	{
-		const bool hostile = i >= 6;
-		place({-57.0f + (i % 4) * 16.0f, -48.0f + (i / 4) * 23.0f}, 0.8f,
-			[&](WorldPoint point) {
-				m_LevelSurvivors.push_back({point, i, false, i % 6,
-					i == 5 ? 0.0f : 3.0f, 0.7f, 0.0f, 0.0f,
-					point, hostile, hostile, {1.0f, 0.0f}, -1});
-			});
+		const int size = i % 3 + 1;
+		place(portalSites[i], 3.0f, [&](WorldPoint point) {
+			m_VoidPortals.emplace_back(point, size, size * 8, 12.0f - size + i, m_ModelLibrary);
+			return true;
+		});
+	}
+
+	int survivorId = 0;
+	auto addSurvivor = [&](WorldPoint point, int pattern, bool hostile, float health)
+	{
+		m_LevelSurvivors.push_back({point, survivorId++, false, pattern, health,
+			0.7f, 0.0f, 0.0f, point, hostile, hostile, {1.0f, 0.0f}, -1});
+	};
+	const WorldPoint squadSites[] = {{-43.0f, -1.0f}, {-1.0f, -22.0f},
+		{1.0f, 23.0f}, {58.0f, 0.0f}, {-80.0f, 38.0f}, {-21.0f, -80.0f},
+		{-62.0f, -80.0f}, {1.0f, -59.0f}, {53.0f, -80.0f},
+		{80.0f, 59.0f}, {40.0f, 80.0f}, {-36.0f, 80.0f}};
+	for (const WorldPoint& site : squadSites)
+	{
+		place(site, 0.8f, [&](WorldPoint leader) {
+			const WorldPoint first = {leader.x + 4.0f, leader.y};
+			const WorldPoint second = {leader.x, leader.y + 4.0f};
+			if (!canPlace(first, 0.8f) || !canPlace(second, 0.8f))
+				return false;
+			for (const WorldPoint& member : {leader, first, second})
+				for (const LevelSurvivor& existing : m_LevelSurvivors)
+					if (Length(member.x - existing.position.x, member.y - existing.position.y) <= 7.0f)
+						return false;
+			addSurvivor(leader, SurvivorGuard, true, 3.0f);
+			addSurvivor(first, SurvivorDeserter, true, 3.0f);
+			addSurvivor(second, SurvivorFanatic, true, 3.0f);
+			occupied.push_back(first);
+			occupied.push_back(second);
+			return true;
+		});
 	}
 	AssignSurvivorSquads(m_LevelSurvivors);
+	for (int i = 0; i < 32; ++i)
+	{
+		place({-57.0f + (i % 8) * 19.0f, -48.0f + (i / 8) * 24.0f}, 0.8f,
+			[&](WorldPoint point) {
+				addSurvivor(point, i % 8, false, 3.0f);
+				return true;
+			});
+	}
+	place({-34.0f, 24.0f}, 0.8f, [&](WorldPoint point) {
+		addSurvivor(point, SurvivorFrozen, false, 0.0f);
+		return true;
+	});
 	for (int i = 0; i < 3; ++i)
 		place({-38.0f + i * 25.0f, -15.0f + i * 20.0f}, 0.65f,
-			[&](WorldPoint point) { m_StoryDocuments.push_back({point, i, false}); });
+			[&](WorldPoint point) {
+				m_StoryDocuments.push_back({point, i, false});
+				return true;
+			});
 	RebuildMonitoringMapCache();
 }
 

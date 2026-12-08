@@ -27,6 +27,12 @@ const char* const PersonalShipMesh = "replacement_docked_player_ship";
 const float ShipUpHeading = Pi * 0.5f;
 const float TileWidth = 64.0f;
 const float TileHeight = 32.0f;
+constexpr float RoadBrightness = 0.80f;
+bool IsNoctisForestPath(int x, int y)
+{
+	return x >= -25 && x <= -20 && y >= -29 && y <= -14;
+}
+
 const float WallMeshScale = (TileWidth - 1.0f) * 0.25f;
 struct NoctisBuilding
 {
@@ -1199,7 +1205,7 @@ void Game::CreateVoidPortals()
 	m_VoidPortals.clear();
 	if (m_Mode != FirstLevel)
 	{
-		m_VoidPortals.push_back({{13.0f, 5.0f}, 2, 16, 8.0f});
+		m_VoidPortals.emplace_back(WorldPoint{13.0f, 5.0f}, 2, 16, 8.0f, m_ModelLibrary);
 		m_Enemies.clear();
 		return;
 	}
@@ -1211,8 +1217,8 @@ void Game::CreateVoidPortals()
 		if (m_Mode == FirstLevel &&
 			!IsFirstLevelAreaWalkable(position.x, position.y, 1.36f))
 			continue;
-		m_VoidPortals.push_back({position, size, size * 8,
-			2.0f * (6.0f - size + static_cast<float>(i % 5) * 0.35f)});
+		m_VoidPortals.emplace_back(position, size, size * 8,
+			2.0f * (6.0f - size + static_cast<float>(i % 5) * 0.35f), m_ModelLibrary);
 	}
 	m_Enemies.clear();
 }
@@ -1258,24 +1264,46 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 	}
 }
 
-static const char* VoidEmergenceMesh(int size)
+Game::VoidPortal::VoidPortal(WorldPoint position, int size, int health, float timer,
+	const ModelLibrary& models)
+	: position(position), size(size), health(health), timer(timer)
+{
+	const float fallbackRadii[] = {0.67f, 1.24f, 1.92f};
+	hitHalfWidth = hitHalfHeight = fallbackRadii[size - 1];
+	float meshHalfWidth = 0.0f;
+	float meshHalfHeight = 0.0f;
+	if (models.GetMeshHalfExtents(MeshName(), 0.0f, meshHalfWidth, meshHalfHeight))
+	{
+		const float meshToWorld = MeshScale() / (TileWidth * 0.5f);
+		hitHalfWidth = std::max(0.08f, meshHalfWidth * meshToWorld);
+		hitHalfHeight = std::max(0.08f, meshHalfHeight * meshToWorld);
+	}
+}
+
+const char* Game::VoidPortal::MeshName() const
 {
 	const char* meshes[] = {"VOID_Emergence_Ring", "VOID_Emergence_Branch",
 		"VOID_Emergence_Cave"};
 	return meshes[size - 1];
 }
 
-static float VoidEmergenceScale(int size)
+float Game::VoidPortal::MeshScale() const
 {
 	const float scales[] = {14.0f, 25.0f, 38.0f};
 	return scales[size - 1];
 }
 
-static float VoidEmergenceHitRadius(int size)
+bool Game::VoidPortal::IsHitBy(const WorldPoint& start, const WorldPoint& end) const
 {
-	const float originalScales[] = {14.0f, 18.0f, 22.0f};
-	const float originalRadii[] = {0.67f, 0.89f, 1.11f};
-	return originalRadii[size - 1] * VoidEmergenceScale(size) / originalScales[size - 1];
+	if (health <= 0)
+		return false;
+
+	// Normalize the ground-plane ellipse to a unit circle for the swept test.
+	const WorldPoint localStart = {(start.x - position.x) / hitHalfWidth,
+		(start.y - position.y) / hitHalfHeight};
+	const WorldPoint localEnd = {(end.x - position.x) / hitHalfWidth,
+		(end.y - position.y) / hitHalfHeight};
+	return DistanceToSegment({0.0f, 0.0f}, localStart, localEnd) <= 1.0f;
 }
 
 class Game::WorldVisibility
@@ -1357,8 +1385,8 @@ public:
 					0.78f, 0.34f, 1.0f);
 		for (const VoidPortal& portal : game.m_VoidPortals)
 			if (portal.health > 0)
-				silhouette(portal.position, VoidEmergenceMesh(portal.size),
-					VoidEmergenceScale(portal.size), 0.0f, 0.78f, 0.34f, 1.0f);
+				silhouette(portal.position, portal.MeshName(),
+					portal.MeshScale(), 0.0f, 0.78f, 0.34f, 1.0f);
 		if (game.m_Mode == OnFoot && game.m_CurrentShip == 0)
 		{
 			const char* recordMeshes[] = {"replacement_tutorial_record_0",
@@ -1379,9 +1407,9 @@ void Game::DrawVoidPortals()
 {
 	for (const VoidPortal& portal : m_VoidPortals)
 	{
-		const std::string mesh = std::string(VoidEmergenceMesh(portal.size)) +
+		const std::string mesh = std::string(portal.MeshName()) +
 			(portal.health <= 0 ? "_Destroyed" : "");
-		const float scale = VoidEmergenceScale(portal.size);
+		const float scale = portal.MeshScale();
 		CreateSceneActor("VoidPortal", portal.position.x, portal.position.y, 0.0f, 1,
 			portal.position.x + portal.position.y,
 			[this, mesh, scale](const ActorTransform& transform)
@@ -1410,8 +1438,8 @@ void Game::DrawWorldHealthBars()
 				fill, 4.0f, red, green, blue, 1.0f);
 	};
 	for (const VoidPortal& portal : m_VoidPortals)
-		draw(portal.position, 8.0f + VoidEmergenceScale(portal.size) *
-			m_ModelLibrary.GetGroundedMeshHeight(VoidEmergenceMesh(portal.size), 1.0f),
+		draw(portal.position, 8.0f + portal.MeshScale() *
+			m_ModelLibrary.GetGroundedMeshHeight(portal.MeshName(), 1.0f),
 			portal.health, portal.size * 8.0f, portal.healthBarUntil, 0.52f, 0.18f, 0.76f);
 	for (const Enemy& enemy : m_Enemies)
 		draw(enemy.position, 43.0f, enemy.health, m_Mode == FirstLevel ? 3.0f : 2.0f,
@@ -1618,6 +1646,8 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 
 		const float detectionRadius = i % 3 == 0 ? 24.0f : 14.0f;
 		const bool hasCombatTarget = targetDistance <= detectionRadius;
+		if (hasCombatTarget && targetType == 1)
+			survivors[targetIndex].FleeFrom(enemy.position, game.m_TotalTime);
 		float movementSpeed = 1.15f;
 		if (!hasCombatTarget)
 		{
@@ -1756,7 +1786,8 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 		if (survivor.health <= 0)
 			continue;
 
-		if (game.m_Mode == FirstLevel && Length(game.m_Player.x - survivor.position.x,
+		const bool fleeing = !survivor.confused && survivor.fleeUntil > game.m_TotalTime;
+		if (!fleeing && game.m_Mode == FirstLevel && Length(game.m_Player.x - survivor.position.x,
 				game.m_Player.y - survivor.position.y) > 36.0f)
 			continue;
 
@@ -1781,14 +1812,20 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 		}
 		const bool followsSquadLeader =
 			survivor.squadId >= 0 && squadLeaderIndex != survivorIndex;
-		if (survivor.pattern == SurvivorSearching || survivor.pattern == SurvivorMedic ||
+		if (fleeing || survivor.pattern == SurvivorSearching || survivor.pattern == SurvivorMedic ||
 			survivor.pattern == SurvivorSignalAnalyst || survivor.pattern == SurvivorGuard ||
 			survivor.squadId >= 0)
 		{
 			float targetX = survivor.homePosition.x;
 			float targetY = survivor.homePosition.y;
 			float speed = survivor.pattern == SurvivorSearching ? 1.15f : 0.82f;
-			if (followsSquadLeader)
+			if (fleeing)
+			{
+				targetX = survivor.position.x * 2.0f - survivor.fleeFrom.x;
+				targetY = survivor.position.y * 2.0f - survivor.fleeFrom.y;
+				speed = 1.55f;
+			}
+			else if (followsSquadLeader)
 			{
 				const LevelSurvivor& leader = survivors[squadLeaderIndex];
 				const float formationAngle = static_cast<float>(squadRank - 1) * 2.39996f;
@@ -1840,14 +1877,30 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 					return game.m_Mode == FirstLevel ? game.IsFirstLevelAreaWalkable(x, y, 0.28f)
 												: game.CanMoveTo(x, y, 0.28f);
 				};
+				const WorldPoint previous = survivor.position;
 				if (canStep(nextX, survivor.position.y))
 					survivor.position.x = nextX;
 				if (canStep(survivor.position.x, nextY))
 					survivor.position.y = nextY;
+				if (fleeing && survivor.position.x == previous.x && survivor.position.y == previous.y)
+				{
+					for (float side : {1.0f, -1.0f})
+					{
+						const float step = speed * deltaSeconds * side;
+						const WorldPoint detour = {previous.x - deltaY / distance * step,
+							previous.y + deltaX / distance * step};
+						if (canStep(detour.x, detour.y))
+						{
+							survivor.aimDirection = {-deltaY / distance * side, deltaX / distance * side};
+							survivor.position = detour;
+							break;
+						}
+					}
+				}
 			}
 		}
 
-		if (!survivor.armed)
+		if (fleeing || !survivor.armed)
 			continue;
 
 		WorldPoint nearestEnemy = game.m_Player;
@@ -1868,10 +1921,12 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 
 		WorldPoint target = nearestEnemy;
 		float targetDistance = nearestEnemyDistance;
+		size_t targetSurvivorIndex = survivors.size();
 		if (survivor.confused)
 		{
 			WorldPoint nearestSurvivor = game.m_Player;
 			float nearestSurvivorDistance = 10000.0f;
+			size_t nearestSurvivorIndex = survivors.size();
 			for (size_t otherIndex = 0; otherIndex < survivors.size(); ++otherIndex)
 			{
 				if (otherIndex == survivorIndex || survivors[otherIndex].health <= 0 ||
@@ -1885,6 +1940,7 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 				{
 					nearestSurvivor = other.position;
 					nearestSurvivorDistance = otherDistance;
+					nearestSurvivorIndex = otherIndex;
 				}
 			}
 
@@ -1915,16 +1971,19 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 			{
 				target = nearestSurvivor;
 				targetDistance = nearestSurvivorDistance;
+				targetSurvivorIndex = nearestSurvivorIndex;
 			}
 			if (nearestNeutralDistance < targetDistance)
 			{
 				target = nearestNeutral;
 				targetDistance = nearestNeutralDistance;
+				targetSurvivorIndex = survivors.size();
 			}
 			if (nearestEnemyDistance < targetDistance)
 			{
 				target = nearestEnemy;
 				targetDistance = nearestEnemyDistance;
+				targetSurvivorIndex = survivors.size();
 			}
 
 			// Panic rotates the perceived threat so every nearby faction can be misidentified.
@@ -1934,26 +1993,32 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 			{
 				target = nearestSurvivor;
 				targetDistance = nearestSurvivorDistance;
+				targetSurvivorIndex = nearestSurvivorIndex;
 			}
 			else if (panicTarget == 1 && nearestNeutralDistance <= 10.0f)
 			{
 				target = nearestNeutral;
 				targetDistance = nearestNeutralDistance;
+				targetSurvivorIndex = survivors.size();
 			}
 			else if (panicTarget == 2 && playerDistance <= 10.0f)
 			{
 				target = game.m_Player;
 				targetDistance = playerDistance;
+				targetSurvivorIndex = survivors.size();
 			}
 			else if (panicTarget == 3 && nearestEnemyDistance <= 10.0f)
 			{
 				target = nearestEnemy;
 				targetDistance = nearestEnemyDistance;
+				targetSurvivorIndex = survivors.size();
 			}
 		}
 
 		if (targetDistance < 0.45f || targetDistance > 10.0f)
 			continue;
+		if (targetSurvivorIndex < survivors.size())
+			survivors[targetSurvivorIndex].FleeFrom(survivor.position, game.m_TotalTime);
 
 		WorldPoint direction = {
 			(target.x - survivor.position.x) / targetDistance,
@@ -2064,8 +2129,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			float distance = 0.0f;
 			for (VoidPortal& portal : m_VoidPortals)
 			{
-				if (portal.health <= 0 || DistanceToSegment(portal.position,
-					projectile.previousPosition, projectile.position) > VoidEmergenceHitRadius(portal.size))
+				if (!portal.IsHitBy(projectile.previousPosition, projectile.position))
 					continue;
 				const float candidate = Length(portal.position.x - projectile.previousPosition.x,
 					portal.position.y - projectile.previousPosition.y);
@@ -2201,6 +2265,10 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				survivor.health -= 1.0f;
 				survivor.healthBarUntil = m_TotalTime + 3.0f;
 				survivor.fear = std::min(1.0f, survivor.fear + 0.35f);
+				if (projectile.ownerId >= 0 &&
+					static_cast<size_t>(projectile.ownerId) < survivors.size() &&
+					survivors[projectile.ownerId].confused)
+					survivor.FleeFrom(survivors[projectile.ownerId].position, m_TotalTime);
 				survivor.confused = survivor.armed && survivor.health > 0;
 				remove = true;
 				SetMessage(L"피아식별 실패로 생존자 사이에 총격이 발생했습니다.", 2.0f);
@@ -3199,13 +3267,14 @@ void Game::RenderInterior()
 				continue;
 			const bool landingPad = std::fabs(x + 28.0f) <= 4.0f &&
 				std::fabs(y + 28.0f) <= 4.0f;
-			const bool forestPath = x >= -25 && x <= -20 && y >= -29 && y <= -14;
+			const bool forestPath = IsNoctisForestPath(x, y);
 			const bool city = IsNoctisUrban(static_cast<float>(x), static_cast<float>(y));
 			const float shade = static_cast<float>((x * x + y * y) % 5) * 0.006f;
+			const float brightness = forestPath && !landingPad ? RoadBrightness : 1.0f;
 			m_Renderer->DrawDiamond(p.x, p.y, TileWidth, TileHeight,
-				(landingPad ? 0.25f : forestPath ? 0.23f : city ? 0.17f : 0.08f) + shade,
-				(landingPad ? 0.28f : forestPath ? 0.19f : city ? 0.18f : 0.23f) + shade,
-				landingPad ? 0.29f : forestPath ? 0.11f : city ? 0.21f : 0.10f, 1.0f);
+				((landingPad ? 0.25f : forestPath ? 0.23f : city ? 0.17f : 0.08f) + shade) * brightness,
+				((landingPad ? 0.28f : forestPath ? 0.19f : city ? 0.18f : 0.23f) + shade) * brightness,
+				(landingPad ? 0.29f : forestPath ? 0.11f : city ? 0.21f : 0.10f) * brightness, 1.0f);
 		}
 	}
 
@@ -4064,10 +4133,11 @@ void Game::RenderFirstLevel()
 				continue;
 			const int type = m_FirstLevelTiles[(y + half) * m_FirstLevelSize + x + half];
 			const float shade = ((x * x + y * y) % 5) * 0.006f;
+			const float brightness = type == 3 ? RoadBrightness : 1.0f;
 			m_Renderer->DrawDiamond(screen.x, screen.y, TileWidth, TileHeight,
-				(type == 3 ? 0.77f : type == 2 ? 0.18f : 0.09f) + shade,
-				(type == 3 ? 0.62f : type == 2 ? 0.17f : 0.23f) + shade,
-				(type == 3 ? 0.16f : type == 2 ? 0.20f : 0.13f), 1.0f);
+				((type == 3 ? 0.77f : type == 2 ? 0.18f : 0.09f) + shade) * brightness,
+				((type == 3 ? 0.62f : type == 2 ? 0.17f : 0.23f) + shade) * brightness,
+				(type == 3 ? 0.16f : type == 2 ? 0.20f : 0.13f) * brightness, 1.0f);
 		}
 	}
 	CreateInteriorPropActors(m_LevelInteriorProps);
@@ -4613,7 +4683,7 @@ void Game::RenderGameplayMinimap()
 				terrain = erebus
 					? (m_FirstLevelTiles[(y + m_FirstLevelSize / 2) * m_FirstLevelSize +
 						x + m_FirstLevelSize / 2])
-					: (IsNoctisUrban(x, y) ? 2 : 1);
+					: (IsNoctisForestPath(x, y) ? 3 : IsNoctisUrban(x, y) ? 2 : 1);
 				for (const Obstacle& footprint : footprints)
 				{
 					if (std::fabs(x - footprint.x) <= footprint.halfWidth &&
@@ -4632,9 +4702,9 @@ void Game::RenderGameplayMinimap()
 				m_Renderer->DrawQuad(project(runStart - 0.5f, y - 0.5f),
 					project(x - 0.5f, y - 0.5f), project(x - 0.5f, y + 0.5f),
 					project(runStart - 0.5f, y + 0.5f),
-					building ? 0.55f : previous == 3 ? 0.79f : 0.14f,
-					building ? 0.57f : previous == 3 ? 0.65f : 0.31f,
-					building ? 0.62f : previous == 3 ? 0.17f : previous == 2 ? 0.37f : 0.18f, 1.0f);
+					building ? 0.55f : previous == 3 ? 0.79f * RoadBrightness : 0.14f,
+					building ? 0.57f : previous == 3 ? 0.65f * RoadBrightness : 0.31f,
+					building ? 0.62f : previous == 3 ? 0.17f * RoadBrightness : previous == 2 ? 0.37f : 0.18f, 1.0f);
 			}
 			runStart = x;
 			previous = terrain;
