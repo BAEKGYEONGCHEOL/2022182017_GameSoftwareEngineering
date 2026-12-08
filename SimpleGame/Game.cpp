@@ -3503,35 +3503,48 @@ void Game::RenderSpace()
 	}
 	if (shipSpeed > 35.0f)
 	{
-		float flameLength = 34.0f + Clamp(shipSpeed / 180.0f, 0.0f, 1.0f) * 28.0f;
-		float flicker = std::sin(m_TotalTime * 38.0f) * 4.0f;
-		Actor* exhaust = CreateSceneActor(
-			"EngineExhaust",
-			-(38.0f + flameLength * 0.5f),
-			0.0f,
-			0.0f,
-			3,
-			shipY - 0.1f,
-			[this, flameLength, flicker](const ActorTransform& transform)
+		const float headingX = std::cos(m_ShipAngle);
+		const float headingY = std::sin(m_ShipAngle);
+		const float tailX = shipX - headingX * 54.0f;
+		const float tailY = shipY - headingY * 54.0f;
+		float dx = shipSpeed > 1.0f ? -m_ShipVelocity.x / shipSpeed : -headingX;
+		float dy = shipSpeed > 1.0f ? -m_ShipVelocity.y / shipSpeed : -headingY;
+		// Preserve the sideways trail during a turn while keeping it behind the hull.
+		const float side = Clamp(dx * -headingY + dy * headingX, -0.94f, 0.94f);
+		if (dx * headingX + dy * headingY > -0.34f)
+		{
+			const float back = std::sqrt(1.0f - side * side);
+			dx = -headingX * back - headingY * side;
+			dy = -headingY * back + headingX * side;
+		}
+		const float length = 34.0f + Clamp(shipSpeed / 180.0f, 0.0f, 1.0f) * 28.0f +
+			std::sin(m_TotalTime * 38.0f) * 4.0f;
+		CreateSceneActor("EngineExhaust", tailX, tailY, 0.0f, 3, shipY - 0.1f,
+			[this, dx, dy, length](const ActorTransform& transform)
 			{
-				const float flameScale = (flameLength + flicker) * 0.56f;
-				m_ModelLibrary.DrawMesh(m_Renderer,
-					"replacement_engine_flame_outer",
-					transform.x,
-					transform.y,
-					flameScale,
-					0.0f,
-					transform.rotation - Pi * 0.5f);
-				m_ModelLibrary.DrawMesh(m_Renderer,
-					"replacement_engine_flame_inner",
-					transform.x + std::cos(transform.rotation) * 4.0f,
-					transform.y + std::sin(transform.rotation) * 4.0f,
-					flameScale * 0.72f,
-					0.0f,
-					transform.rotation - Pi * 0.5f);
-			},
-			playerShip);
-		exhaust->SetSortOrder(shipY - 0.1f);
+				const float x = transform.x;
+				const float y = transform.y;
+				m_Renderer->DrawEllipse(x + dx * 9.0f, y + dy * 9.0f,
+					28.0f, 28.0f, 0.18f, 0.60f, 1.0f, 0.25f);
+				auto plume = [&](float width, float reach, float red, float green, float blue, float alpha)
+				{
+					// Rounded cap at the nozzle, then a curved taper toward the tip.
+					const float offsets[] = {-0.14f, -0.10f, -0.04f, 0.04f, 0.18f, 0.38f, 0.62f, 0.82f, 1.0f};
+					const float widths[] = {0.0f, 0.55f, 0.87f, 1.0f, 0.94f, 0.72f, 0.43f, 0.19f, 0.0f};
+					auto edge = [&](int index, float side) -> ScreenPoint
+					{
+						const float along = offsets[index] * reach;
+						const float across = widths[index] * width * side;
+						return {x + dx * along - dy * across, y + dy * along + dx * across};
+					};
+					for (int i = 0; i < 8; ++i)
+						m_Renderer->DrawQuad(edge(i, -1.0f), edge(i + 1, -1.0f),
+							edge(i + 1, 1.0f), edge(i, 1.0f), red, green, blue, alpha);
+				};
+				plume(13.0f, length, 0.12f, 0.47f, 1.0f, 0.35f);
+				plume(8.0f, length * 0.86f, 0.30f, 0.82f, 1.0f, 0.92f);
+				plume(4.0f, length * 0.58f, 0.90f, 0.98f, 1.0f, 1.0f);
+			});
 	}
 	m_SceneGraph.Render();
 	m_Renderer->SetSceneMetrics(m_SceneGraph.VisibleActorCount(),
