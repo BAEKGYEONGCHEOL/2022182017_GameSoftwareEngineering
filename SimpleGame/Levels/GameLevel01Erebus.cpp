@@ -77,61 +77,7 @@ std::wstring SurvivorDialogue(const LevelSurvivor& survivor)
 } // namespace
 void Game::UpdateFirstLevel(float deltaSeconds)
 {
-	float screenX = 0.0f;
-	float screenY = 0.0f;
-
-	if (m_Keys['a'] || m_Keys['A'])
-		screenX -= 1.0f;
-	if (m_Keys['d'] || m_Keys['D'])
-		screenX += 1.0f;
-	if (m_Keys['w'] || m_Keys['W'])
-		screenY += 1.0f;
-	if (m_Keys['s'] || m_Keys['S'])
-		screenY -= 1.0f;
-
-	float inputLength = Length(screenX, screenY);
-	m_PlayerMoving = inputLength > 0.0f;
-	if (inputLength > 0.0f)
-	{
-		screenX /= inputLength;
-		screenY /= inputLength;
-		WorldPoint direction = {screenX - screenY, -screenX - screenY};
-		float worldLength = Length(direction.x, direction.y);
-		direction.x /= worldLength;
-		direction.y /= worldLength;
-		m_LastMoveDirection = direction;
-
-		if ((m_KeyPressed[' '] || m_DodgeTimer > 0.0f) && m_DodgeCooldown <= 0.0f)
-		{
-			m_DodgeTimer = 0.18f;
-			m_DodgeCooldown = std::max(0.42f, 0.75f - static_cast<float>(m_Agility - 1) * 0.06f);
-		}
-
-		float baseSpeed = 4.2f + static_cast<float>(m_Agility - 1) * 0.22f;
-		float speed = m_DodgeTimer > 0.0f ? baseSpeed * 2.25f : baseSpeed;
-		float nextX = m_Player.x + direction.x * speed * deltaSeconds;
-		float nextY = m_Player.y + direction.y * speed * deltaSeconds;
-
-		if (IsFirstLevelAreaWalkable(nextX, m_Player.y, 0.28f))
-			m_Player.x = nextX;
-		if (IsFirstLevelAreaWalkable(m_Player.x, nextY, 0.28f))
-			m_Player.y = nextY;
-	}
-
-	if (m_MousePressed)
-		HandleAttack();
-	UpdateEnemies(deltaSeconds);
-	UpdateLevelSurvivors(deltaSeconds);
-	UpdateProjectiles(deltaSeconds);
-	ApplyStatInput();
-	if (m_KeyPressed['e'] || m_KeyPressed['E'])
-		InteractWithErebus();
-	if ((m_KeyPressed['r'] || m_KeyPressed['R']) &&
-		m_ReloadTimer <= 0.0f && m_AmmoInMagazine < 12)
-	{
-		m_ReloadTimer = std::max(0.45f, 1.05f - static_cast<float>(m_Agility - 1) * 0.08f);
-		SetMessage(L"탄창을 교체하고 있습니다...", m_ReloadTimer);
-	}
+	UpdateGroundCharacters(deltaSeconds);
 }
 
 void Game::GenerateFirstLevel()

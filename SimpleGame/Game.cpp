@@ -1411,24 +1411,163 @@ void Game::DrawWorldHealthBars()
 			1.0f, npc.confused ? 0.22f : 1.0f, npc.confused ? 0.22f : 1.0f);
 }
 
-void Game::UpdateEnemies(float deltaSeconds)
+class Game::PlayerCharacter
 {
-	UpdateVoidPortals(deltaSeconds);
-	std::vector<LevelSurvivor>& survivors =
-		m_Mode == FirstLevel ? m_LevelSurvivors : m_TutorialSurvivors;
-	for (size_t i = 0; i < m_Enemies.size(); ++i)
+public:
+	static void Update(Game& game, float dt)
 	{
-		Enemy& enemy = m_Enemies[i];
+		const auto down = [&](char lower, char upper) {
+			return game.m_Keys[lower] || game.m_Keys[upper];
+		};
+		const float x = static_cast<float>(down('d', 'D')) - down('a', 'A');
+		const float y = static_cast<float>(down('w', 'W')) - down('s', 'S');
+		const float length = Length(x - y, -x - y);
+		game.m_PlayerMoving = length > 0.0f;
+		if (game.m_PlayerMoving)
+		{
+			const WorldPoint direction = {(x - y) / length, (-x - y) / length};
+			game.m_LastMoveDirection = direction;
+			const float agility = static_cast<float>(game.m_Agility - 1);
+			if ((game.m_KeyPressed[' '] || game.m_DodgeTimer > 0.0f) && game.m_DodgeCooldown <= 0.0f)
+			{
+				game.m_DodgeTimer = 0.18f;
+				game.m_DodgeCooldown = std::max(0.42f, 0.75f - agility * 0.06f);
+			}
+			const float step = (4.2f + agility * 0.22f) *
+				(game.m_DodgeTimer > 0.0f ? 2.25f : 1.0f) * dt;
+			auto canStep = [&](float px, float py) {
+				return game.m_Mode == FirstLevel ? game.IsFirstLevelAreaWalkable(px, py, 0.28f)
+					: game.CanMoveTo(px, py);
+			};
+			const float nx = game.m_Player.x + direction.x * step;
+			const float ny = game.m_Player.y + direction.y * step;
+			if (canStep(nx, game.m_Player.y))
+				game.m_Player.x = nx;
+			if (canStep(game.m_Player.x, ny))
+				game.m_Player.y = ny;
+		}
+		if (game.m_MousePressed)
+			game.HandleAttack();
+	}
+
+	static void UpdateEquipment(Game& game)
+	{
+		game.ApplyStatInput();
+		if ((game.m_KeyPressed['r'] || game.m_KeyPressed['R']) &&
+			game.m_ReloadTimer <= 0.0f && game.m_AmmoInMagazine < 12)
+		{
+			game.m_ReloadTimer = std::max(0.45f, 1.05f - (game.m_Agility - 1) * 0.08f);
+			game.SetMessage(L"탄창을 교체하고 있습니다...", game.m_ReloadTimer);
+		}
+	}
+
+	static void Draw(Game& game)
+	{
+		const WorldPoint point = game.m_Player;
+		game.CreateSceneActor("Player", point.x, point.y, 0.0f, 1, point.x + point.y,
+			[&game, point](const ActorTransform&) {
+				game.DrawCharacter(point, 0.20f, 0.72f, 0.86f, false,
+					game.m_LastMoveDirection, game.m_PlayerMoving, game.m_PlayerHealth <= 0.0f);
+			});
+	}
+};
+
+class Game::HumanCharacter
+{
+public:
+	static void Update(Game& game, float deltaSeconds);
+
+	static void Draw(Game& game)
+	{
+		const bool erebus = game.m_Mode == FirstLevel;
+		if (!erebus)
+			for (const auto& npc : game.m_NeutralNpcs)
+				game.CreateSceneActor("NeutralNpc", npc.position.x, npc.position.y, 0.0f, 1,
+					npc.position.x + npc.position.y,
+					[&game, npc](const ActorTransform&) { game.DrawNeutralNpc(npc); });
+
+		const auto& survivors = erebus ? game.m_LevelSurvivors : game.m_TutorialSurvivors;
+		for (size_t i = 0; i < survivors.size(); ++i)
+		{
+			const auto& npc = survivors[i];
+			game.CreateSceneActor("Survivor", npc.position.x, npc.position.y, 0.0f, 1,
+				npc.position.x + npc.position.y,
+				[&game, npc, i](const ActorTransform&) { game.DrawLevelSurvivor(npc, i); });
+		}
+	}
+};
+
+class Game::VoidCharacter
+{
+public:
+	static void Update(Game& game, float deltaSeconds);
+
+	static void Draw(Game& game)
+	{
+		for (const Enemy& enemy : game.m_Enemies)
+		{
+			if ((!enemy.active && enemy.health > 0) ||
+				(game.m_Mode == FirstLevel && enemy.health <= 0 && enemy.healthBarUntil <= game.m_TotalTime))
+				continue;
+			game.CreateSceneActor("Void", enemy.position.x, enemy.position.y, 0.0f, 1,
+				enemy.position.x + enemy.position.y, [&game, enemy](const ActorTransform&) {
+					const float attack = enemy.attackCooldown >= 0.62f
+						? Clamp((0.9f - enemy.attackCooldown) / 0.28f, 0.001f, 1.0f) : 0.0f;
+					game.DrawCharacter(enemy.position, 0.62f, 0.08f, 0.72f, true,
+						enemy.facingDirection, enemy.moving, enemy.health <= 0, attack);
+				});
+		}
+	}
+};
+
+void Game::UpdateGroundCharacters(float dt)
+{
+	using Clock = std::chrono::steady_clock;
+	PlayerCharacter::Update(*this, dt);
+	const auto start = Clock::now();
+	VoidCharacter::Update(*this, dt);
+	const auto afterVoid = Clock::now();
+	HumanCharacter::Update(*this, dt);
+	const auto afterHuman = Clock::now();
+	UpdateProjectiles(dt);
+	m_EnemyAiTimeMs = std::chrono::duration<double, std::milli>(afterVoid - start).count();
+	m_SurvivorAiTimeMs = std::chrono::duration<double, std::milli>(afterHuman - afterVoid).count();
+	m_ProjectileCollisionTimeMs = std::chrono::duration<double, std::milli>(Clock::now() - afterHuman).count();
+	if (m_KeyPressed['e'] || m_KeyPressed['E'])
+	{
+		if (m_Mode == FirstLevel)
+			InteractWithErebus();
+		else
+			HandleInteraction();
+	}
+	PlayerCharacter::UpdateEquipment(*this);
+}
+
+void Game::DrawGroundCharacters()
+{
+	PlayerCharacter::Draw(*this);
+	VoidCharacter::Draw(*this);
+	HumanCharacter::Draw(*this);
+}
+
+void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
+{
+	game.UpdateVoidPortals(deltaSeconds);
+	std::vector<LevelSurvivor>& survivors =
+		game.m_Mode == FirstLevel ? game.m_LevelSurvivors : game.m_TutorialSurvivors;
+	for (size_t i = 0; i < game.m_Enemies.size(); ++i)
+	{
+		Enemy& enemy = game.m_Enemies[i];
 		if (!enemy.active || enemy.health <= 0)
 			continue;
 		enemy.moving = false;
 		enemy.attackCooldown = std::max(0.0f, enemy.attackCooldown - deltaSeconds);
 
-		WorldPoint target = m_Player;
+		WorldPoint target = game.m_Player;
 		int targetType = 0;
 		int targetIndex = -1;
-		float targetDistance = m_PlayerHealth > 0.0f
-			? Length(m_Player.x - enemy.position.x, m_Player.y - enemy.position.y) : 1.0e9f;
+		float targetDistance = game.m_PlayerHealth > 0.0f
+			? Length(game.m_Player.x - enemy.position.x, game.m_Player.y - enemy.position.y) : 1.0e9f;
 		for (size_t survivorIndex = 0; survivorIndex < survivors.size(); ++survivorIndex)
 		{
 			const LevelSurvivor& survivor = survivors[survivorIndex];
@@ -1444,11 +1583,11 @@ void Game::UpdateEnemies(float deltaSeconds)
 				targetIndex = static_cast<int>(survivorIndex);
 			}
 		}
-		if (m_Mode == OnFoot)
+		if (game.m_Mode == OnFoot)
 		{
-			for (size_t npcIndex = 0; npcIndex < m_NeutralNpcs.size(); ++npcIndex)
+			for (size_t npcIndex = 0; npcIndex < game.m_NeutralNpcs.size(); ++npcIndex)
 			{
-				const NeutralNpc& npc = m_NeutralNpcs[npcIndex];
+				const NeutralNpc& npc = game.m_NeutralNpcs[npcIndex];
 				if (npc.dead || npc.health <= 0.0f)
 					continue;
 				const float npcDistance = Length(
@@ -1485,13 +1624,13 @@ void Game::UpdateEnemies(float deltaSeconds)
 			float nextX = enemy.position.x + dx / distance * movementSpeed * deltaSeconds;
 			float nextY = enemy.position.y + dy / distance * movementSpeed * deltaSeconds;
 			const WorldPoint previous = enemy.position;
-			if ((m_Mode == FirstLevel &&
-					IsFirstLevelAreaWalkable(nextX, enemy.position.y, 0.36f)) ||
-				(m_Mode != FirstLevel && CanMoveTo(nextX, enemy.position.y, 0.36f)))
+			if ((game.m_Mode == FirstLevel &&
+					game.IsFirstLevelAreaWalkable(nextX, enemy.position.y, 0.36f)) ||
+				(game.m_Mode != FirstLevel && game.CanMoveTo(nextX, enemy.position.y, 0.36f)))
 				enemy.position.x = nextX;
-			if ((m_Mode == FirstLevel &&
-					IsFirstLevelAreaWalkable(enemy.position.x, nextY, 0.36f)) ||
-				(m_Mode != FirstLevel && CanMoveTo(enemy.position.x, nextY, 0.36f)))
+			if ((game.m_Mode == FirstLevel &&
+					game.IsFirstLevelAreaWalkable(enemy.position.x, nextY, 0.36f)) ||
+				(game.m_Mode != FirstLevel && game.CanMoveTo(enemy.position.x, nextY, 0.36f)))
 				enemy.position.y = nextY;
 			if (enemy.position.x == previous.x && enemy.position.y == previous.y)
 			{
@@ -1500,8 +1639,8 @@ void Game::UpdateEnemies(float deltaSeconds)
 				{
 					const WorldPoint detour = {previous.x - dy / distance * step * side,
 						previous.y + dx / distance * step * side};
-					if (m_Mode == FirstLevel ? IsFirstLevelAreaWalkable(detour.x, detour.y, 0.36f)
-											 : CanMoveTo(detour.x, detour.y, 0.36f))
+					if (game.m_Mode == FirstLevel ? game.IsFirstLevelAreaWalkable(detour.x, detour.y, 0.36f)
+											 : game.CanMoveTo(detour.x, detour.y, 0.36f))
 					{
 						enemy.position = detour;
 						enemy.facingDirection = {-dy / distance * side, dx / distance * side};
@@ -1515,31 +1654,31 @@ void Game::UpdateEnemies(float deltaSeconds)
 		{
 			if (targetType == 0)
 			{
-				if (m_DamageCooldown > 0.0f || m_DodgeTimer > 0.0f)
+				if (game.m_DamageCooldown > 0.0f || game.m_DodgeTimer > 0.0f)
 					continue;
-				m_PlayerHealth -= 18.0f;
-				m_DamageCooldown = 0.8f;
-				SetMessage(L"공허종과 접촉했습니다. 계속 움직이십시오.", 1.4f);
+				game.m_PlayerHealth -= 18.0f;
+				game.m_DamageCooldown = 0.8f;
+				game.SetMessage(L"공허종과 접촉했습니다. 계속 움직이십시오.", 1.4f);
 			}
 			else if (targetType == 1 && targetIndex >= 0)
 			{
 				LevelSurvivor& survivor = survivors[targetIndex];
 				const float voidDamage = survivor.confused ? 0.5f : 1.0f;
 				survivor.health -= voidDamage;
-				survivor.healthBarUntil = m_TotalTime + 3.0f;
+				survivor.healthBarUntil = game.m_TotalTime + 3.0f;
 				survivor.fear = 1.0f;
 				survivor.confused = survivor.armed && survivor.health > 0;
-				SetMessage(survivor.health > 0 ? L"공허종이 생존자를 공격했습니다."
+				game.SetMessage(survivor.health > 0 ? L"공허종이 생존자를 공격했습니다."
 										  : L"공허종의 공격으로 생존자가 사망했습니다.",
 					1.6f);
 			}
 			else if (targetType == 2 && targetIndex >= 0)
 			{
-				NeutralNpc& npc = m_NeutralNpcs[targetIndex];
+				NeutralNpc& npc = game.m_NeutralNpcs[targetIndex];
 				npc.health -= 1.0f;
-				npc.healthBarUntil = m_TotalTime + 3.0f;
+				npc.healthBarUntil = game.m_TotalTime + 3.0f;
 				npc.dead = npc.health <= 0.0f;
-				SetMessage(npc.dead ? L"공허종의 공격으로 승무원이 사망했습니다."
+				game.SetMessage(npc.dead ? L"공허종의 공격으로 승무원이 사망했습니다."
 								 : L"공허종이 승무원을 공격했습니다.",
 					1.6f);
 			}
@@ -1547,11 +1686,11 @@ void Game::UpdateEnemies(float deltaSeconds)
 		}
 	}
 
-	if (m_PlayerHealth <= 25.0f && !m_MedicalDroneUsed)
+	if (game.m_PlayerHealth <= 25.0f && !game.m_MedicalDroneUsed)
 	{
-		m_MedicalDroneUsed = true;
-		m_PlayerHealth = 70.0f;
-		SetMessage(L"응급 의료 드론이 생체 신호를 회복했습니다.", 2.2f);
+		game.m_MedicalDroneUsed = true;
+		game.m_PlayerHealth = 70.0f;
+		game.SetMessage(L"응급 의료 드론이 생체 신호를 회복했습니다.", 2.2f);
 	}
 }
 
@@ -1593,21 +1732,21 @@ void Game::AssignSurvivorSquads(std::vector<LevelSurvivor>& survivors)
 	}
 }
 
-void Game::UpdateLevelSurvivors(float deltaSeconds)
+void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 {
 	std::vector<LevelSurvivor>& survivors =
-		m_Mode == FirstLevel ? m_LevelSurvivors : m_TutorialSurvivors;
+		game.m_Mode == FirstLevel ? game.m_LevelSurvivors : game.m_TutorialSurvivors;
 	for (size_t survivorIndex = 0; survivorIndex < survivors.size(); ++survivorIndex)
 	{
 		LevelSurvivor& survivor = survivors[survivorIndex];
 		if (survivor.health <= 0)
 			continue;
 
-		if (m_Mode == FirstLevel && Length(m_Player.x - survivor.position.x,
-				m_Player.y - survivor.position.y) > 36.0f)
+		if (game.m_Mode == FirstLevel && Length(game.m_Player.x - survivor.position.x,
+				game.m_Player.y - survivor.position.y) > 36.0f)
 			continue;
 
-		if (m_Mode == FirstLevel)
+		if (game.m_Mode == FirstLevel)
 			survivor.actionTimer += deltaSeconds;
 		survivor.fireCooldown = std::max(0.0f, survivor.fireCooldown - deltaSeconds);
 
@@ -1644,7 +1783,7 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 				targetY = leader.position.y + std::sin(formationAngle) * formationRadius;
 				speed = 1.05f;
 			}
-			else if (m_Mode == OnFoot)
+			else if (game.m_Mode == OnFoot)
 			{
 				const WorldPoint tutorialRoute[] = {
 					{-13.0f, -13.0f}, {13.0f, -13.0f}, {13.0f, 13.0f}, {-13.0f, 13.0f}};
@@ -1662,7 +1801,7 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 			const float deltaX = targetX - survivor.position.x;
 			const float deltaY = targetY - survivor.position.y;
 			const float distance = Length(deltaX, deltaY);
-			if (m_Mode == OnFoot && distance <= 0.45f)
+			if (game.m_Mode == OnFoot && distance <= 0.45f)
 			{
 				survivor.actionTimer += 1.0f;
 			}
@@ -1684,8 +1823,8 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 						if (nextDistance < 0.72f && nextDistance <= currentDistance)
 							return false;
 					}
-					return m_Mode == FirstLevel ? IsFirstLevelAreaWalkable(x, y, 0.28f)
-												: CanMoveTo(x, y, 0.28f);
+					return game.m_Mode == FirstLevel ? game.IsFirstLevelAreaWalkable(x, y, 0.28f)
+												: game.CanMoveTo(x, y, 0.28f);
 				};
 				if (canStep(nextX, survivor.position.y))
 					survivor.position.x = nextX;
@@ -1697,11 +1836,11 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 		if (!survivor.armed)
 			continue;
 
-		WorldPoint nearestEnemy = m_Player;
+		WorldPoint nearestEnemy = game.m_Player;
 		float nearestEnemyDistance = 10000.0f;
-		for (size_t enemyIndex = 0; enemyIndex < m_Enemies.size(); ++enemyIndex)
+		for (size_t enemyIndex = 0; enemyIndex < game.m_Enemies.size(); ++enemyIndex)
 		{
-			const Enemy& enemy = m_Enemies[enemyIndex];
+			const Enemy& enemy = game.m_Enemies[enemyIndex];
 			if (!enemy.active || enemy.health <= 0)
 				continue;
 			const float enemyDistance = Length(
@@ -1717,7 +1856,7 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 		float targetDistance = nearestEnemyDistance;
 		if (survivor.confused)
 		{
-			WorldPoint nearestSurvivor = m_Player;
+			WorldPoint nearestSurvivor = game.m_Player;
 			float nearestSurvivorDistance = 10000.0f;
 			for (size_t otherIndex = 0; otherIndex < survivors.size(); ++otherIndex)
 			{
@@ -1735,13 +1874,13 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 				}
 			}
 
-			WorldPoint nearestNeutral = m_Player;
+			WorldPoint nearestNeutral = game.m_Player;
 			float nearestNeutralDistance = 10000.0f;
-			if (m_Mode == OnFoot)
+			if (game.m_Mode == OnFoot)
 			{
-				for (size_t npcIndex = 0; npcIndex < m_NeutralNpcs.size(); ++npcIndex)
+				for (size_t npcIndex = 0; npcIndex < game.m_NeutralNpcs.size(); ++npcIndex)
 				{
-					const NeutralNpc& npc = m_NeutralNpcs[npcIndex];
+					const NeutralNpc& npc = game.m_NeutralNpcs[npcIndex];
 					if (npc.dead)
 						continue;
 					const float npcDistance = Length(npc.position.x - survivor.position.x,
@@ -1755,8 +1894,8 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 			}
 
 			const float playerDistance =
-				Length(m_Player.x - survivor.position.x, m_Player.y - survivor.position.y);
-			target = m_Player;
+				Length(game.m_Player.x - survivor.position.x, game.m_Player.y - survivor.position.y);
+			target = game.m_Player;
 			targetDistance = playerDistance;
 			if (nearestSurvivorDistance < targetDistance)
 			{
@@ -1776,7 +1915,7 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 
 			// Panic rotates the perceived threat so every nearby faction can be misidentified.
 			const int panicTarget =
-				(survivor.survivorId + static_cast<int>(m_TotalTime / 2.0f)) % 4;
+				(survivor.survivorId + static_cast<int>(game.m_TotalTime / 2.0f)) % 4;
 			if (panicTarget == 0 && nearestSurvivorDistance <= 10.0f)
 			{
 				target = nearestSurvivor;
@@ -1789,7 +1928,7 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 			}
 			else if (panicTarget == 2 && playerDistance <= 10.0f)
 			{
-				target = m_Player;
+				target = game.m_Player;
 				targetDistance = playerDistance;
 			}
 			else if (panicTarget == 3 && nearestEnemyDistance <= 10.0f)
@@ -1813,7 +1952,7 @@ void Game::UpdateLevelSurvivors(float deltaSeconds)
 		if (survivor.fireCooldown > 0.0f)
 			continue;
 
-		m_Projectiles.push_back({survivor.position,
+		game.m_Projectiles.push_back({survivor.position,
 			survivor.position,
 			{direction.x * 8.5f, direction.y * 8.5f},
 			1.0f,
@@ -3091,85 +3230,7 @@ void Game::RenderInterior()
 	}
 	DrawVoidPortals();
 	CreatePersonalShipInteriorActors(TutorialPersonalShipDockPosition);
-	CreateSceneActor("Player",
-		m_Player.x,
-		m_Player.y,
-		0.0f,
-		1,
-		m_Player.x + m_Player.y,
-		[this](const ActorTransform& transform)
-		{
-			WorldPoint position = {transform.x, transform.y};
-			DrawCharacter(position,
-				0.20f,
-				0.72f,
-				0.86f,
-				false,
-				m_LastMoveDirection,
-				m_PlayerMoving,
-				m_PlayerHealth <= 0.0f);
-		});
-	for (size_t i = 0; i < m_Enemies.size(); ++i)
-	{
-		if (m_Enemies[i].active || m_Enemies[i].health <= 0)
-		{
-			const Enemy enemy = m_Enemies[i];
-			const WorldPoint position = enemy.position;
-			CreateSceneActor("Enemy",
-				position.x,
-				position.y,
-				0.0f,
-				1,
-				position.x + position.y,
-				[this, enemy](const ActorTransform& transform)
-				{
-					WorldPoint placedPosition = {transform.x, transform.y};
-					DrawCharacter(placedPosition,
-						0.62f,
-						0.08f,
-						0.72f,
-						true,
-						enemy.facingDirection,
-						enemy.moving,
-						enemy.health <= 0,
-						enemy.attackCooldown >= 0.62f
-							? Clamp((0.9f - enemy.attackCooldown) / 0.28f, 0.001f, 1.0f)
-							: 0.0f);
-				});
-		}
-	}
-	for (size_t i = 0; i < m_NeutralNpcs.size(); ++i)
-	{
-		const NeutralNpc npc = m_NeutralNpcs[i];
-		CreateSceneActor("NeutralNpc",
-			npc.position.x,
-			npc.position.y,
-			0.0f,
-			1,
-			npc.position.x + npc.position.y,
-			[this, npc](const ActorTransform& transform)
-			{
-				NeutralNpc placedNpc = npc;
-				placedNpc.position = {transform.x, transform.y};
-				DrawNeutralNpc(placedNpc);
-			});
-	}
-	for (size_t i = 0; i < m_TutorialSurvivors.size(); ++i)
-	{
-		const LevelSurvivor survivor = m_TutorialSurvivors[i];
-		CreateSceneActor("TutorialSurvivor",
-			survivor.position.x,
-			survivor.position.y,
-			0.0f,
-			1,
-			survivor.position.x + survivor.position.y,
-			[this, survivor, i](const ActorTransform& transform)
-			{
-				LevelSurvivor placedSurvivor = survivor;
-				placedSurvivor.position = {transform.x, transform.y};
-				DrawLevelSurvivor(placedSurvivor, i);
-			});
-	}
+	DrawGroundCharacters();
 
 	if (m_CurrentShip == 0)
 	{
@@ -3551,26 +3612,33 @@ void Game::DrawCharacter(const WorldPoint& point,
 	}
 }
 
-void Game::DrawFallenNpc(WorldPoint position, WorldPoint facing)
+class Game::NpcRenderer
 {
-	const auto foot = WorldToScreen(position.x, position.y);
-	const float yaw = QuantizeMeshFacing(std::atan2(facing.y, facing.x) + ModelForwardAxisCorrection);
-	m_Renderer->DrawSoftShadow(foot.x, foot.y, 54.0f, 13.0f, 0.84f);
-	float halfWidth = 0.0f, halfHeight = 0.0f;
-	if (m_ModelLibrary.GetMeshHalfExtents("humanoid_soldier_prone", yaw, halfWidth, halfHeight))
-		m_ModelLibrary.DrawMesh(m_Renderer, "humanoid_soldier_prone", foot.x, foot.y, 17.0f, yaw);
-	else
-		m_ModelLibrary.DrawMesh(m_Renderer, "humanoid_soldier", foot.x, foot.y, 17.0f, yaw,
-			0.0f, 1.0f, 0.0f, 0.0f, 0.0f, false, nullptr, true);
-}
+public:
+	static bool DrawDeathPose(Game& game, WorldPoint position, WorldPoint facing, float health)
+	{
+		if (health > 0.0f)
+			return false;
+		const auto foot = game.WorldToScreen(position.x, position.y);
+		const float yaw = QuantizeMeshFacing(std::atan2(facing.y, facing.x) + ModelForwardAxisCorrection);
+		game.m_Renderer->DrawSoftShadow(foot.x, foot.y, 54.0f, 13.0f, 0.84f);
+		float halfWidth = 0.0f, halfHeight = 0.0f;
+		if (game.m_ModelLibrary.GetMeshHalfExtents("humanoid_soldier_prone", yaw, halfWidth, halfHeight))
+			game.m_ModelLibrary.DrawMesh(game.m_Renderer, "humanoid_soldier_prone", foot.x, foot.y, 17.0f, yaw);
+		else
+		{
+			// Rotate the upright mesh about its X axis so its height lies on the ground.
+			game.m_ModelLibrary.DrawMesh(game.m_Renderer, "humanoid_soldier", foot.x, foot.y,
+				17.0f, yaw, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, false, nullptr, true);
+		}
+		return true;
+	}
+};
 
 void Game::DrawNeutralNpc(const NeutralNpc& npc)
 {
-	if (npc.dead || npc.health <= 0.0f)
-	{
-		DrawFallenNpc(npc.position, {1.0f, 0.0f});
+	if (NpcRenderer::DrawDeathPose(*this, npc.position, {1.0f, 0.0f}, npc.dead ? 0.0f : npc.health))
 		return;
-	}
 	const auto foot = WorldToScreen(npc.position.x, npc.position.y);
 	const float idle = std::sin(m_TotalTime * 2.4f + npc.animationOffset) * 0.35f;
 	m_Renderer->DrawSoftShadow(foot.x, foot.y, 34.0f, 13.0f, 0.88f);
@@ -3792,11 +3860,8 @@ void Game::RenderSpace()
 void Game::DrawLevelSurvivor(const LevelSurvivor& survivor, size_t survivorIndex)
 {
 	const ScreenPoint screen = WorldToScreen(survivor.position.x, survivor.position.y);
-	if (survivor.health <= 0.0f)
-	{
-		DrawFallenNpc(survivor.position, survivor.aimDirection);
+	if (NpcRenderer::DrawDeathPose(*this, survivor.position, survivor.aimDirection, survivor.health))
 		return;
-	}
 
 	const float trembleStrength = survivor.pattern == SurvivorTrembling || survivor.confused
 		? 1.4f + survivor.fear * 1.8f
@@ -3994,23 +4059,7 @@ void Game::RenderFirstLevel()
 	CreateInteriorPropActors(m_LevelInteriorProps);
 	DrawVoidPortals();
 	CreatePersonalShipInteriorActors(FirstLevelPersonalShipDockPosition);
-	for (size_t i = 0; i < m_LevelSurvivors.size(); ++i)
-	{
-		const auto& npc = m_LevelSurvivors[i];
-		CreateSceneActor("ErebusSurvivor", npc.position.x, npc.position.y, 0.0f, 1,
-			npc.position.x + npc.position.y,
-			[this, i](const ActorTransform&) { DrawLevelSurvivor(m_LevelSurvivors[i], i); });
-	}
-	for (const Enemy& enemy : m_Enemies)
-	{
-		if (enemy.health <= 0 && enemy.healthBarUntil <= m_TotalTime)
-			continue;
-		CreateSceneActor("ErebusVoid", enemy.position.x, enemy.position.y, 0.0f, 1,
-			enemy.position.x + enemy.position.y, [this, enemy](const ActorTransform&) {
-				DrawCharacter(enemy.position, 0.62f, 0.08f, 0.72f, true,
-					enemy.facingDirection, enemy.moving, enemy.health <= 0);
-			});
-	}
+	DrawGroundCharacters();
 	for (const auto& document : m_StoryDocuments)
 		CreateSceneActor("ErebusRecord", document.position.x, document.position.y, 0.0f, 1,
 			document.position.x + document.position.y, [this, document](const ActorTransform& transform) {
@@ -4019,24 +4068,6 @@ void Game::RenderFirstLevel()
 					"replacement_document_unread", p.x, p.y, 25.0f);
 			});
 
-	CreateSceneActor("Player",
-		m_Player.x,
-		m_Player.y,
-		0.0f,
-		1,
-		m_Player.x + m_Player.y,
-		[this](const ActorTransform& transform)
-		{
-			WorldPoint position = {transform.x, transform.y};
-			DrawCharacter(position,
-				0.20f,
-				0.72f,
-				0.86f,
-				false,
-				m_LastMoveDirection,
-				m_PlayerMoving,
-				m_PlayerHealth <= 0.0f);
-		});
 
 	for (size_t index = 0; index < m_Projectiles.size(); ++index)
 	{

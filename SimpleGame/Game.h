@@ -223,11 +223,14 @@ class Game
 	};
 
 	void UpdateOnFoot(float deltaSeconds);
+	class PlayerCharacter;
+	class HumanCharacter;
+	class VoidCharacter;
+	void UpdateGroundCharacters(float deltaSeconds);
+	void DrawGroundCharacters();
 	void UpdateShip(float deltaSeconds);
 	void UpdateAsteroids(float deltaSeconds);
 	void RespawnAsteroid(Asteroid& asteroid, size_t asteroidIndex);
-	void UpdateEnemies(float deltaSeconds);
-	void UpdateLevelSurvivors(float deltaSeconds);
 	void AssignSurvivorSquads(std::vector<LevelSurvivor>& survivors);
 	void UpdateProjectiles(float deltaSeconds);
 	void InteractWithErebus();
@@ -313,7 +316,7 @@ class Game
 		bool dead = false,
 		float attackPhase = 0.0f);
 	void DrawNeutralNpc(const NeutralNpc& npc);
-	void DrawFallenNpc(WorldPoint position, WorldPoint facing);
+	class NpcRenderer;
 	void DrawLevelSurvivor(const LevelSurvivor& survivor, size_t survivorIndex);
 	void DrawFlightControlConsole(float x, float y, bool powered, bool infected);
 	void CreateInteriorPropActors(const std::vector<InteriorPropPlacement>& props);
