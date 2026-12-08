@@ -8,7 +8,8 @@ import bpy
 root = Path(__file__).resolve().parents[2]
 destination = root / "SimpleGame" / "Data" / "VoidEmergenceMeshes.txt"
 lines = ["# Authored Void_Emergence.blend meshes"]
-for variant in ("Ring", "Branch", "Cave", "Twin"):
+for variant in ("Ring", "Branch", "Cave", "Twin",
+                "Ring_Destroyed", "Branch_Destroyed", "Cave_Destroyed", "Twin_Destroyed"):
     source = bpy.data.objects[f"VOID_Emergence_{variant}"]
     mesh = source.data
     mesh.calc_loop_triangles()

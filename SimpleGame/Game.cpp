@@ -955,6 +955,10 @@ void Game::Update(float deltaSeconds)
 					{
 						for (size_t i = 0; i < m_Enemies.size(); ++i)
 						{
+							if (m_Enemies[i].health <= 0)
+								continue;
+							if (m_Enemies[i].health != 2)
+								m_Enemies[i].healthBarUntil = m_TotalTime + 3.0f;
 							m_Enemies[i].health = 2;
 							m_Enemies[i].active = true;
 						}
@@ -1150,23 +1154,48 @@ void Game::DrawVoidPortals()
 {
 	for (const VoidPortal& portal : m_VoidPortals)
 	{
-		if (portal.health <= 0)
-			continue;
 		const ScreenPoint point = WorldToScreen(portal.position.x, portal.position.y);
 		if (std::fabs(point.x) > m_Renderer->Width() * 0.5f + 80.0f ||
 			std::fabs(point.y) > m_Renderer->Height() * 0.5f + 80.0f)
 			continue;
-		const float width = (0.45f + portal.size * 0.22f) * TileWidth;
-		const char* mesh = VoidEmergenceMesh(portal.size);
-		const float scale = VoidEmergenceScale(portal.size);
-		m_ModelLibrary.DrawMesh(m_Renderer, mesh, point.x, point.y, scale);
-		const float barY = point.y + scale * m_ModelLibrary.GetGroundedMeshHeight(mesh, 1.0f) + 6.0f;
-		m_Renderer->DrawRect(point.x, barY, width * 0.75f, 4.0f,
-			0.16f, 0.07f, 0.22f, 1.0f);
-		const float bar = width * 0.75f * portal.health / (portal.size * 8.0f);
-		m_Renderer->DrawRect(point.x - width * 0.375f + bar * 0.5f,
-			barY, bar, 4.0f, 0.85f, 0.43f, 1.0f, 1.0f);
+		std::string mesh = VoidEmergenceMesh(portal.size);
+		if (portal.health <= 0)
+			mesh += "_Destroyed";
+		m_ModelLibrary.DrawMesh(m_Renderer, mesh, point.x, point.y, VoidEmergenceScale(portal.size));
 	}
+}
+
+void Game::DrawWorldHealthBars()
+{
+	auto draw = [this](const WorldPoint& point, float height, float health, float maximum,
+		float until, float red, float green, float blue)
+	{
+		if (until <= m_TotalTime)
+			return;
+		const ScreenPoint screen = WorldToScreen(point.x, point.y, height);
+		if (std::fabs(screen.x) > m_Renderer->Width() * 0.5f + 24.0f ||
+			std::fabs(screen.y) > m_Renderer->Height() * 0.5f + 8.0f)
+			return;
+		const float fill = 36.0f * Clamp(health / maximum, 0.0f, 1.0f);
+		m_Renderer->DrawRect(screen.x, screen.y, 38.0f, 6.0f, 0.05f, 0.03f, 0.08f, 1.0f);
+		if (fill > 0.0f)
+			m_Renderer->DrawRect(screen.x - 18.0f + fill * 0.5f, screen.y,
+				fill, 4.0f, red, green, blue, 1.0f);
+	};
+	for (const VoidPortal& portal : m_VoidPortals)
+		draw(portal.position, 8.0f + VoidEmergenceScale(portal.size) *
+			m_ModelLibrary.GetGroundedMeshHeight(VoidEmergenceMesh(portal.size), 1.0f),
+			portal.health, portal.size * 8.0f, portal.healthBarUntil, 0.52f, 0.18f, 0.76f);
+	for (const Enemy& enemy : m_Enemies)
+		draw(enemy.position, 43.0f, enemy.health, m_Mode == FirstLevel ? 3.0f : 2.0f,
+			enemy.healthBarUntil, 0.85f, 0.67f, 1.0f);
+	if (m_Mode == OnFoot)
+		for (const NeutralNpc& npc : m_NeutralNpcs)
+			draw(npc.position, 68.0f, npc.health, 3.0f, npc.healthBarUntil, 1.0f, 1.0f, 1.0f);
+	const auto& survivors = m_Mode == FirstLevel ? m_LevelSurvivors : m_TutorialSurvivors;
+	for (const LevelSurvivor& npc : survivors)
+		draw(npc.position, 68.0f, npc.health, 3.0f, npc.healthBarUntil,
+			1.0f, npc.confused ? 0.22f : 1.0f, npc.confused ? 0.22f : 1.0f);
 }
 
 void Game::UpdateEnemies(float deltaSeconds)
@@ -1268,6 +1297,7 @@ void Game::UpdateEnemies(float deltaSeconds)
 				LevelSurvivor& survivor = survivors[targetIndex];
 				const float voidDamage = survivor.confused ? 0.5f : 1.0f;
 				survivor.health -= voidDamage;
+				survivor.healthBarUntil = m_TotalTime + 3.0f;
 				survivor.fear = 1.0f;
 				survivor.confused = survivor.armed && survivor.health > 0;
 				SetMessage(survivor.health > 0 ? L"공허종이 생존자를 공격했습니다."
@@ -1278,6 +1308,7 @@ void Game::UpdateEnemies(float deltaSeconds)
 			{
 				NeutralNpc& npc = m_NeutralNpcs[targetIndex];
 				npc.health -= 1.0f;
+				npc.healthBarUntil = m_TotalTime + 3.0f;
 				npc.dead = npc.health <= 0.0f;
 				SetMessage(npc.dead ? L"공허종의 공격으로 승무원이 사망했습니다."
 								 : L"공허종이 승무원을 공격했습니다.",
@@ -1666,6 +1697,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			if (closest)
 			{
 				closest->health -= projectile.damage;
+				closest->healthBarUntil = m_TotalTime + 3.0f;
 				remove = true;
 				if (closest->health <= 0 && m_Mode == OnFoot &&
 					projectile.ownerType == ProjectileOwnerPlayer)
@@ -1683,6 +1715,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					projectile.position.y - enemy.position.y) < 0.55f)
 			{
 				enemy.health -= projectile.damage;
+				enemy.healthBarUntil = m_TotalTime + 3.0f;
 				remove = true;
 				if (enemy.health <= 0)
 				{
@@ -1712,6 +1745,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				}
 
 				survivor.health -= projectile.damage;
+				survivor.healthBarUntil = m_TotalTime + 3.0f;
 				survivor.fear = 1.0f;
 				survivor.confused = survivor.armed && survivor.health > 0;
 				remove = true;
@@ -1729,6 +1763,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					projectile.position.y - npc.position.y) >= 0.5f)
 					continue;
 				npc.health -= static_cast<float>(projectile.damage);
+				npc.healthBarUntil = m_TotalTime + 3.0f;
 				npc.dead = npc.health <= 0.0f;
 				remove = true;
 				SetMessage(npc.dead ? L"승무원이 사망했습니다. 이 결과는 되돌릴 수 없습니다."
@@ -1750,6 +1785,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 						projectile.position.y - enemy.position.y) >= 0.55f)
 					continue;
 				enemy.health -= projectile.damage;
+				enemy.healthBarUntil = m_TotalTime + 3.0f;
 				remove = true;
 				if (enemy.health <= 0)
 					enemy.active = false;
@@ -1782,6 +1818,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				}
 
 				survivor.health -= 1.0f;
+				survivor.healthBarUntil = m_TotalTime + 3.0f;
 				survivor.fear = std::min(1.0f, survivor.fear + 0.35f);
 				survivor.confused = survivor.armed && survivor.health > 0;
 				remove = true;
@@ -1796,6 +1833,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 						projectile.position.y - npc.position.y) >= 0.5f)
 						continue;
 					npc.health -= 1.0f;
+					npc.healthBarUntil = m_TotalTime + 3.0f;
 					npc.dead = npc.health <= 0.0f;
 					remove = true;
 					SetMessage(npc.dead ? L"공황 상태의 오인 사격으로 승무원이 사망했습니다."
@@ -3116,6 +3154,7 @@ void Game::RenderInterior()
 			});
 	}
 	m_SceneGraph.Render();
+	DrawWorldHealthBars();
 	m_Renderer->SetSceneMetrics(m_SceneGraph.VisibleActorCount(),
 		m_SceneGraph.CulledActorCount(),
 		m_SceneGraph.ActorPoolSize(),
@@ -4116,6 +4155,7 @@ void Game::RenderFirstLevel()
 	}
 
 	m_SceneGraph.Render();
+	DrawWorldHealthBars();
 	m_Renderer->SetSceneMetrics(m_SceneGraph.VisibleActorCount(),
 		m_SceneGraph.CulledActorCount(),
 		m_SceneGraph.ActorPoolSize(),

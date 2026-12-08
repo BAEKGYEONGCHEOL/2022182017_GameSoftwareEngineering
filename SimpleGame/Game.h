@@ -83,6 +83,7 @@ struct Enemy
 	float wanderPhase;
 	WorldPoint facingDirection;
 	bool moving;
+	float healthBarUntil = 0.0f;
 };
 
 struct Projectile
@@ -127,6 +128,7 @@ struct LevelSurvivor
 	bool confused;
 	WorldPoint aimDirection;
 	int squadId;
+	float healthBarUntil = 0.0f;
 };
 
 struct MagazinePickup
@@ -160,6 +162,7 @@ struct NeutralNpc
 	int dialogueId;
 	bool talked;
 	float health;
+	float healthBarUntil = 0.0f;
 };
 
 struct Asteroid
@@ -259,6 +262,7 @@ class Game
 	void CreateVoidPortals();
 	void UpdateVoidPortals(float deltaSeconds);
 	void DrawVoidPortals();
+	void DrawWorldHealthBars();
 	bool AllStoryDocumentsRead() const;
 	bool AreLevelEnginesActive() const;
 	bool AreLevelHostilesCleared() const;
@@ -358,6 +362,7 @@ class Game
 		int size;
 		int health;
 		float timer;
+		float healthBarUntil = 0.0f;
 	};
 	std::vector<VoidPortal> m_VoidPortals;
 	std::vector<NeutralNpc> m_NeutralNpcs;
