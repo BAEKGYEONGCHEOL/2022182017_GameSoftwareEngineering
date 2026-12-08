@@ -313,6 +313,7 @@ class Game
 		bool dead = false,
 		float attackPhase = 0.0f);
 	void DrawNeutralNpc(const NeutralNpc& npc);
+	void DrawFallenNpc(WorldPoint position, WorldPoint facing);
 	void DrawLevelSurvivor(const LevelSurvivor& survivor, size_t survivorIndex);
 	void DrawFlightControlConsole(float x, float y, bool powered, bool infected);
 	void CreateInteriorPropActors(const std::vector<InteriorPropPlacement>& props);

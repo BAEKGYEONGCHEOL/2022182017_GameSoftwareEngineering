@@ -1422,16 +1422,13 @@ void Game::UpdateEnemies(float deltaSeconds)
 		if (!enemy.active || enemy.health <= 0)
 			continue;
 		enemy.moving = false;
-		if (m_Mode == FirstLevel && Length(m_Player.x - enemy.position.x,
-				m_Player.y - enemy.position.y) > 36.0f)
-			continue;
 		enemy.attackCooldown = std::max(0.0f, enemy.attackCooldown - deltaSeconds);
 
 		WorldPoint target = m_Player;
 		int targetType = 0;
 		int targetIndex = -1;
-		float targetDistance =
-			Length(m_Player.x - enemy.position.x, m_Player.y - enemy.position.y);
+		float targetDistance = m_PlayerHealth > 0.0f
+			? Length(m_Player.x - enemy.position.x, m_Player.y - enemy.position.y) : 1.0e9f;
 		for (size_t survivorIndex = 0; survivorIndex < survivors.size(); ++survivorIndex)
 		{
 			const LevelSurvivor& survivor = survivors[survivorIndex];
@@ -1452,7 +1449,7 @@ void Game::UpdateEnemies(float deltaSeconds)
 			for (size_t npcIndex = 0; npcIndex < m_NeutralNpcs.size(); ++npcIndex)
 			{
 				const NeutralNpc& npc = m_NeutralNpcs[npcIndex];
-				if (npc.dead)
+				if (npc.dead || npc.health <= 0.0f)
 					continue;
 				const float npcDistance = Length(
 					npc.position.x - enemy.position.x, npc.position.y - enemy.position.y);
@@ -1466,12 +1463,13 @@ void Game::UpdateEnemies(float deltaSeconds)
 			}
 		}
 
-		const bool hasCombatTarget = targetDistance <= 10.0f;
+		const float detectionRadius = i % 3 == 0 ? 24.0f : 14.0f;
+		const bool hasCombatTarget = targetDistance <= detectionRadius;
 		float movementSpeed = 1.15f;
 		if (!hasCombatTarget)
 		{
 			enemy.wanderPhase += deltaSeconds * 0.42f;
-			const float wanderRadius = m_Mode == FirstLevel ? 2.8f : 3.8f;
+			const float wanderRadius = i % 3 == 0 ? 9.0f : 4.0f;
 			target = {enemy.homePosition.x + std::cos(enemy.wanderPhase) * wanderRadius,
 				enemy.homePosition.y + std::sin(enemy.wanderPhase * 0.83f) * wanderRadius};
 			movementSpeed = 0.58f;
@@ -1486,6 +1484,7 @@ void Game::UpdateEnemies(float deltaSeconds)
 			enemy.moving = true;
 			float nextX = enemy.position.x + dx / distance * movementSpeed * deltaSeconds;
 			float nextY = enemy.position.y + dy / distance * movementSpeed * deltaSeconds;
+			const WorldPoint previous = enemy.position;
 			if ((m_Mode == FirstLevel &&
 					IsFirstLevelAreaWalkable(nextX, enemy.position.y, 0.36f)) ||
 				(m_Mode != FirstLevel && CanMoveTo(nextX, enemy.position.y, 0.36f)))
@@ -1494,6 +1493,23 @@ void Game::UpdateEnemies(float deltaSeconds)
 					IsFirstLevelAreaWalkable(enemy.position.x, nextY, 0.36f)) ||
 				(m_Mode != FirstLevel && CanMoveTo(enemy.position.x, nextY, 0.36f)))
 				enemy.position.y = nextY;
+			if (enemy.position.x == previous.x && enemy.position.y == previous.y)
+			{
+				const float step = movementSpeed * deltaSeconds;
+				for (float side : {1.0f, -1.0f})
+				{
+					const WorldPoint detour = {previous.x - dy / distance * step * side,
+						previous.y + dx / distance * step * side};
+					if (m_Mode == FirstLevel ? IsFirstLevelAreaWalkable(detour.x, detour.y, 0.36f)
+											 : CanMoveTo(detour.x, detour.y, 0.36f))
+					{
+						enemy.position = detour;
+						enemy.facingDirection = {-dy / distance * side, dx / distance * side};
+						break;
+					}
+				}
+			}
+			enemy.moving = enemy.position.x != previous.x || enemy.position.y != previous.y;
 		}
 		else if (hasCombatTarget && enemy.attackCooldown <= 0.0f)
 		{
@@ -3535,21 +3551,31 @@ void Game::DrawCharacter(const WorldPoint& point,
 	}
 }
 
+void Game::DrawFallenNpc(WorldPoint position, WorldPoint facing)
+{
+	const auto foot = WorldToScreen(position.x, position.y);
+	const float yaw = QuantizeMeshFacing(std::atan2(facing.y, facing.x) + ModelForwardAxisCorrection);
+	m_Renderer->DrawSoftShadow(foot.x, foot.y, 54.0f, 13.0f, 0.84f);
+	float halfWidth = 0.0f, halfHeight = 0.0f;
+	if (m_ModelLibrary.GetMeshHalfExtents("humanoid_soldier_prone", yaw, halfWidth, halfHeight))
+		m_ModelLibrary.DrawMesh(m_Renderer, "humanoid_soldier_prone", foot.x, foot.y, 17.0f, yaw);
+	else
+		m_ModelLibrary.DrawMesh(m_Renderer, "humanoid_soldier", foot.x, foot.y, 17.0f, yaw,
+			0.0f, 1.0f, 0.0f, 0.0f, 0.0f, false, nullptr, true);
+}
+
 void Game::DrawNeutralNpc(const NeutralNpc& npc)
 {
-	const ScreenPoint foot = WorldToScreen(npc.position.x, npc.position.y);
-	const float idlePhase = std::sin(m_TotalTime * 2.4f + npc.animationOffset) * 0.35f;
-	const float verticalOffset = npc.dead ? 0.0f : idlePhase;
-	const float npcFacingScreenAngle = std::atan2(-TileHeight * 0.5f, TileWidth * 0.5f);
-	m_Renderer->DrawSoftShadow(foot.x, foot.y, npc.dead ? 54.0f : 34.0f, 13.0f, 0.88f);
-	m_ModelLibrary.DrawMesh(m_Renderer,
-		"humanoid_soldier",
-		foot.x,
-		foot.y + verticalOffset,
-		18.0f,
-		ModelForwardAxisCorrection,
-		npc.dead ? npcFacingScreenAngle - Pi * 0.5f : 0.0f,
-		npc.dead ? 0.34f : 1.0f);
+	if (npc.dead || npc.health <= 0.0f)
+	{
+		DrawFallenNpc(npc.position, {1.0f, 0.0f});
+		return;
+	}
+	const auto foot = WorldToScreen(npc.position.x, npc.position.y);
+	const float idle = std::sin(m_TotalTime * 2.4f + npc.animationOffset) * 0.35f;
+	m_Renderer->DrawSoftShadow(foot.x, foot.y, 34.0f, 13.0f, 0.88f);
+	m_ModelLibrary.DrawMesh(m_Renderer, "humanoid_soldier", foot.x, foot.y + idle,
+		18.0f, ModelForwardAxisCorrection);
 }
 
 void Game::RenderSpace()
@@ -3766,45 +3792,9 @@ void Game::RenderSpace()
 void Game::DrawLevelSurvivor(const LevelSurvivor& survivor, size_t survivorIndex)
 {
 	const ScreenPoint screen = WorldToScreen(survivor.position.x, survivor.position.y);
-	if (survivor.health <= 0)
+	if (survivor.health <= 0.0f)
 	{
-		if (m_Mode == FirstLevel)
-		{
-			const float facing = QuantizeMeshFacing(
-				std::atan2(survivor.aimDirection.y, survivor.aimDirection.x) +
-				ModelForwardAxisCorrection);
-			m_Renderer->DrawSoftShadow(screen.x, screen.y, 54.0f, 12.0f, 0.84f);
-			m_ModelLibrary.DrawMesh(
-				m_Renderer, "humanoid_soldier_prone", screen.x, screen.y, 17.0f, facing);
-			return;
-		}
-
-		WorldPoint deathDirection = survivor.aimDirection;
-		float deathDirectionLength = Length(deathDirection.x, deathDirection.y);
-		if (deathDirectionLength < 0.001f)
-		{
-			deathDirection = {1.0f, 0.0f};
-			deathDirectionLength = 1.0f;
-		}
-		deathDirection.x /= deathDirectionLength;
-		deathDirection.y /= deathDirectionLength;
-		const float deathScreenX =
-			(deathDirection.x - deathDirection.y) * TileWidth * 0.5f;
-		const float deathScreenY =
-			-(deathDirection.x + deathDirection.y) * TileHeight * 0.5f;
-		const float deathScreenAngle = std::atan2(deathScreenY, deathScreenX);
-		const float deathWorldAngle =
-			std::atan2(deathDirection.y, deathDirection.x) + ModelForwardAxisCorrection;
-		m_Renderer->DrawSoftShadow(screen.x, screen.y - 3.0f, 54.0f, 12.0f, 0.84f);
-		m_ModelLibrary.DrawMesh(
-			m_Renderer,
-			"humanoid_soldier",
-			screen.x,
-			screen.y,
-			17.0f,
-			deathWorldAngle,
-			deathScreenAngle - Pi * 0.5f,
-			0.34f);
+		DrawFallenNpc(survivor.position, survivor.aimDirection);
 		return;
 	}
 
