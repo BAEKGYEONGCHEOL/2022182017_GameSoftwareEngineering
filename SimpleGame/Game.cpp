@@ -4678,7 +4678,7 @@ void Game::RenderGameplayMinimap()
 		const ScreenPoint marker = project(portal.position.x, portal.position.y);
 		const float diameter = 1.0f + 3.0f * portal.size;
 		m_Renderer->DrawEllipse(marker.x, marker.y, diameter, diameter,
-			0.44f, 0.15f, 0.65f, 1.0f);
+			0.30f, 0.055f, 0.48f, 1.0f);
 	}
 	const float playerX = m_Player.x - centerTileX;
 	const float playerY = m_Player.y - centerTileY;
