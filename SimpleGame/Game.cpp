@@ -1113,8 +1113,7 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 	int available = 48 - static_cast<int>(living);
 	for (VoidPortal& portal : m_VoidPortals)
 	{
-		if (portal.health <= 0 || Length(portal.position.x - m_Player.x,
-			portal.position.y - m_Player.y) > 32.0f)
+		if (portal.health <= 0)
 			continue;
 		portal.timer -= deltaSeconds;
 		if (portal.timer > 0.0f)
