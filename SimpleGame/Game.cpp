@@ -1267,7 +1267,15 @@ static const char* VoidEmergenceMesh(int size)
 
 static float VoidEmergenceScale(int size)
 {
-	return 10.0f + size * 4.0f;
+	const float scales[] = {14.0f, 25.0f, 38.0f};
+	return scales[size - 1];
+}
+
+static float VoidEmergenceHitRadius(int size)
+{
+	const float originalScales[] = {14.0f, 18.0f, 22.0f};
+	const float originalRadii[] = {0.67f, 0.89f, 1.11f};
+	return originalRadii[size - 1] * VoidEmergenceScale(size) / originalScales[size - 1];
 }
 
 class Game::WorldVisibility
@@ -2057,7 +2065,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			for (VoidPortal& portal : m_VoidPortals)
 			{
 				if (portal.health <= 0 || DistanceToSegment(portal.position,
-					projectile.previousPosition, projectile.position) > 0.45f + portal.size * 0.22f)
+					projectile.previousPosition, projectile.position) > VoidEmergenceHitRadius(portal.size))
 					continue;
 				const float candidate = Length(portal.position.x - projectile.previousPosition.x,
 					portal.position.y - projectile.previousPosition.y);
