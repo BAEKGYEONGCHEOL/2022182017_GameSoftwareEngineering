@@ -785,12 +785,6 @@ void Game::Reset()
 	CreateVoidPortals();
 	AssignSurvivorSquads(m_TutorialSurvivors);
 
-#ifdef _DEBUG
-	m_Quest = FlyToSignal;
-	BeginPersonalShipTravel(1);
-	m_ShipPosition.y += PlanetVisualRadiusInWorld(m_CurrentShip) + 30.0f;
-	m_PreviousShipPosition = m_ShipPosition;
-#endif
 	m_Asteroids.clear();
 	if (SpaceAsteroidsEnabled)
 	{
@@ -1149,6 +1143,18 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 	}
 }
 
+static const char* VoidEmergenceMesh(int size)
+{
+	const char* meshes[] = {"VOID_Emergence_Ring", "VOID_Emergence_Branch",
+		"VOID_Emergence_Cave"};
+	return meshes[size - 1];
+}
+
+static float VoidEmergenceScale(int size)
+{
+	return 10.0f + size * 4.0f;
+}
+
 void Game::DrawVoidPortals()
 {
 	for (const VoidPortal& portal : m_VoidPortals)
@@ -1160,15 +1166,15 @@ void Game::DrawVoidPortals()
 			std::fabs(point.y) > m_Renderer->Height() * 0.5f + 80.0f)
 			continue;
 		const float width = (0.45f + portal.size * 0.22f) * TileWidth;
-		m_Renderer->DrawEllipse(point.x, point.y, width, width * 0.5f,
-			0.48f, 0.12f, 0.72f, 0.95f);
-		m_Renderer->DrawEllipse(point.x, point.y, width * 0.72f, width * 0.35f,
-			0.14f, 0.03f, 0.26f, 1.0f);
-		m_Renderer->DrawRect(point.x, point.y + width * 0.28f, width * 0.75f, 4.0f,
+		const char* mesh = VoidEmergenceMesh(portal.size);
+		const float scale = VoidEmergenceScale(portal.size);
+		m_ModelLibrary.DrawMesh(m_Renderer, mesh, point.x, point.y, scale);
+		const float barY = point.y + scale * m_ModelLibrary.GetGroundedMeshHeight(mesh, 1.0f) + 6.0f;
+		m_Renderer->DrawRect(point.x, barY, width * 0.75f, 4.0f,
 			0.16f, 0.07f, 0.22f, 1.0f);
 		const float bar = width * 0.75f * portal.health / (portal.size * 8.0f);
 		m_Renderer->DrawRect(point.x - width * 0.375f + bar * 0.5f,
-			point.y + width * 0.28f, bar, 4.0f, 0.85f, 0.43f, 1.0f, 1.0f);
+			barY, bar, 4.0f, 0.85f, 0.43f, 1.0f, 1.0f);
 	}
 }
 
@@ -3202,6 +3208,10 @@ void Game::RenderInterior()
 			if (enemy.active && enemy.health > 0)
 				silhouette(enemy.position, "void_quadruped", 17.0f, yaw(enemy.facingDirection),
 					0.78f, 0.34f, 1.0f);
+		for (const VoidPortal& portal : m_VoidPortals)
+			if (portal.health > 0)
+				silhouette(portal.position, VoidEmergenceMesh(portal.size),
+					VoidEmergenceScale(portal.size), 0.0f, 0.78f, 0.34f, 1.0f);
 		const char* recordMeshes[] = {"replacement_tutorial_record_0",
 			"replacement_tutorial_record_1", "replacement_tutorial_record_2"};
 		for (int i = 0; i < 3; ++i)
