@@ -870,6 +870,8 @@ public:
 			ground.y - span * TileHeight * 0.5f > vertical ||
 			ground.y + span * TileHeight * 0.5f + roof < -vertical)
 			return;
+		game.m_VisibleScenery.push_back({prop.position, prop.meshName, prop.scale, yaw,
+			footprint.halfWidth, footprint.halfHeight});
 		game.CreateSceneActor("CityBuilding", prop.position.x, prop.position.y, 0.0f, 1,
 			prop.position.x + prop.position.y + span,
 			[&game, prop, yaw](const ActorTransform& transform)
@@ -1197,18 +1199,117 @@ static float VoidEmergenceScale(int size)
 	return 10.0f + size * 4.0f;
 }
 
+class Game::WorldVisibility
+{
+public:
+	static float SortOrder(const Game& game, WorldPoint point, float order)
+	{
+		for (const auto& prop : game.m_VisibleScenery)
+		{
+			const float dx = point.x - prop.position.x;
+			const float dy = point.y - prop.position.y;
+			if (!BuildingRenderer::IsBuilding(prop.meshName))
+			{
+				if (std::fabs(dx - dy) <= prop.halfWidth + prop.halfHeight && dx + dy > 0.0f)
+					order = std::max(order, prop.position.x + prop.position.y + 0.001f);
+				continue;
+			}
+			const float entry = std::max(-prop.halfWidth - dx, -prop.halfHeight - dy);
+			const float exit = std::min(prop.halfWidth - dx, prop.halfHeight - dy);
+			if (entry <= exit && exit < 0.0f)
+				order = std::max(order, prop.position.x + prop.position.y +
+					prop.halfWidth + prop.halfHeight + 0.001f);
+		}
+		return order;
+	}
+
+	static void DrawOverlays(Game& game)
+	{
+		auto silhouette = [&game](const WorldPoint& point, const char* mesh, float scale,
+			float rotation, float red, float green, float blue, float baseHeight = 0.0f)
+		{
+			const auto screen = game.WorldToScreen(point.x, point.y, baseHeight);
+			const float modelHeight = scale * game.m_ModelLibrary.GetGroundedMeshHeight(mesh, 1.0f);
+			if (std::fabs(screen.x) > game.m_Renderer->Width() * 0.5f + 80.0f ||
+				screen.y > game.m_Renderer->Height() * 0.5f ||
+				screen.y + modelHeight < -game.m_Renderer->Height() * 0.5f)
+				return;
+			for (const auto& prop : game.m_VisibleScenery)
+			{
+				const float dx = point.x - prop.position.x;
+				const float dy = point.y - prop.position.y;
+				const float entry = std::max(-prop.halfWidth - dx, -prop.halfHeight - dy);
+				const float exit = std::min(prop.halfWidth - dx, prop.halfHeight - dy);
+				if (entry > exit || exit <= 0.0f)
+					continue;
+				const float factor = TileWidth * 0.5f / prop.scale;
+				if (!game.m_ModelLibrary.OccludesIsometricPoint(prop.meshName, dx * factor, dy * factor,
+					(baseHeight + modelHeight * 0.5f) / prop.scale, prop.rotation))
+					continue;
+				const float color[] = {red, green, blue};
+				game.m_ModelLibrary.DrawMesh(game.m_Renderer, mesh, screen.x, screen.y, scale,
+					rotation, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, false, color);
+				return;
+			}
+		};
+		auto yaw = [](const WorldPoint& facing) {
+			return std::atan2(facing.y, facing.x) + ModelForwardAxisCorrection;
+		};
+		for (const Projectile& shot : game.m_Projectiles)
+		{
+			const bool npcShot = shot.ownerType == ProjectileOwnerSurvivor;
+			silhouette(shot.position, ProjectileMesh(shot), ProjectileMeshScale(shot),
+				yaw(shot.velocity), npcShot ? 1.0f : 0.25f,
+				npcShot ? 0.22f : 0.70f, npcShot ? 0.22f : 1.0f, game.m_Mode == FirstLevel ? 28.0f : 29.0f);
+		}
+		if (game.m_PlayerHealth > 0.0f)
+			silhouette(game.m_Player, "humanoid_armed_body", 18.0f, yaw(game.m_LastMoveDirection), 0.25f, 0.70f, 1.0f);
+		if (game.m_Mode == OnFoot && game.m_CurrentShip == 0)
+		for (const NeutralNpc& npc : game.m_NeutralNpcs)
+			if (!npc.dead && npc.health > 0.0f)
+				silhouette(npc.position, "humanoid_soldier", 18.0f, 1.57f, 1.0f, 1.0f, 1.0f);
+		for (const LevelSurvivor& npc : (game.m_Mode == FirstLevel ? game.m_LevelSurvivors : game.m_TutorialSurvivors))
+			if (npc.health > 0.0f)
+				silhouette(npc.position, "humanoid_soldier", 18.0f, yaw(npc.aimDirection),
+					1.0f, npc.confused ? 0.22f : 1.0f, npc.confused ? 0.22f : 1.0f);
+		for (const Enemy& enemy : game.m_Enemies)
+			if (enemy.active && enemy.health > 0)
+				silhouette(enemy.position, "void_quadruped", 17.0f, yaw(enemy.facingDirection),
+					0.78f, 0.34f, 1.0f);
+		for (const VoidPortal& portal : game.m_VoidPortals)
+			if (portal.health > 0)
+				silhouette(portal.position, VoidEmergenceMesh(portal.size),
+					VoidEmergenceScale(portal.size), 0.0f, 0.78f, 0.34f, 1.0f);
+		if (game.m_Mode == OnFoot && game.m_CurrentShip == 0)
+		{
+			const char* recordMeshes[] = {"replacement_tutorial_record_0",
+				"replacement_tutorial_record_1", "replacement_tutorial_record_2"};
+			for (int i = 0; i < 3; ++i)
+				silhouette(TutorialRecordPositions[i], recordMeshes[i], 18.0f, 0.0f, 1.0f, 0.87f, 0.24f);
+			silhouette(TerminalPosition, "replacement_medical_terminal", 18.0f, 0.0f, 1.0f, 0.87f, 0.24f);
+			if (!game.m_CoreRecovered)
+				silhouette(CorePosition, "replacement_nav_core_marker", 24.0f, 0.0f, 1.0f, 0.87f, 0.24f);
+			if (game.m_CoreRecovered && !game.m_SignalChecked)
+				silhouette(SignalPosition, "replacement_rescue_signal", 22.0f, 0.0f, 1.0f, 0.87f, 0.24f);
+		}
+		game.DrawWorldHealthBars();
+	}
+};
+
 void Game::DrawVoidPortals()
 {
 	for (const VoidPortal& portal : m_VoidPortals)
 	{
-		const ScreenPoint point = WorldToScreen(portal.position.x, portal.position.y);
-		if (std::fabs(point.x) > m_Renderer->Width() * 0.5f + 80.0f ||
-			std::fabs(point.y) > m_Renderer->Height() * 0.5f + 80.0f)
-			continue;
-		std::string mesh = VoidEmergenceMesh(portal.size);
-		if (portal.health <= 0)
-			mesh += "_Destroyed";
-		m_ModelLibrary.DrawMesh(m_Renderer, mesh, point.x, point.y, VoidEmergenceScale(portal.size));
+		const std::string mesh = std::string(VoidEmergenceMesh(portal.size)) +
+			(portal.health <= 0 ? "_Destroyed" : "");
+		const float scale = VoidEmergenceScale(portal.size);
+		CreateSceneActor("VoidPortal", portal.position.x, portal.position.y, 0.0f, 1,
+			portal.position.x + portal.position.y,
+			[this, mesh, scale](const ActorTransform& transform)
+			{
+				const auto point = WorldToScreen(transform.x, transform.y);
+				m_ModelLibrary.DrawMesh(m_Renderer, mesh, point.x, point.y, scale);
+			});
 	}
 }
 
@@ -2804,24 +2905,9 @@ Actor* Game::CreateSceneActor(const std::string& name,
 	transform.y = y;
 	transform.height = height;
 	actor->SetLayer(layer);
-	// A diagonal street can be in front of one side of a building even
-	// when its depth is less than that of the building's nearest corner.
-	if (m_Mode == OnFoot && m_CurrentShip == 0 && layer == 1 && sortOrder == x + y)
-	{
-		for (const NoctisBuilding& building : NoctisBuildings)
-		{
-			const Obstacle bounds = BuildMeshCollision(building.center.x, building.center.y,
-				building.unpoweredMesh, NoctisBuildingScale, 0.0f,
-				building.halfWidth, building.halfHeight);
-			const float entry = std::max(bounds.x - bounds.halfWidth - x,
-				bounds.y - bounds.halfHeight - y);
-			const float exit = std::min(bounds.x + bounds.halfWidth - x,
-				bounds.y + bounds.halfHeight - y);
-			const float buildingOrder = bounds.x + bounds.y + bounds.halfWidth + bounds.halfHeight;
-			if (entry <= exit && exit < 0.0f)
-				sortOrder = std::max(sortOrder, buildingOrder + 0.001f);
-		}
-	}
+	if ((m_Mode == OnFoot || m_Mode == FirstLevel) && layer == 1 && sortOrder == x + y &&
+		name != "InteriorProp" && name != "NoctisTree")
+		sortOrder = WorldVisibility::SortOrder(*this, {x, y}, sortOrder);
 	actor->SetSortOrder(sortOrder);
 	actor->SetRenderFunction(renderFunction);
 	if (m_Mode == OnFoot || m_Mode == FirstLevel)
@@ -2837,6 +2923,7 @@ Actor* Game::CreateSceneActor(const std::string& name,
 
 void Game::RenderInterior()
 {
+	m_VisibleScenery.clear();
 	m_SceneGraph.Clear();
 	m_Renderer->BeginFrame(
 		m_CurrentShip == 0 ? 0.012f : 0.018f, 0.020f, m_CurrentShip == 0 ? 0.035f : 0.045f, 1.0f);
@@ -2865,7 +2952,6 @@ void Game::RenderInterior()
 		}
 	}
 
-	DrawVoidPortals();
 	for (const NoctisBuilding& building : NoctisBuildings)
 	{
 		const WorldPoint center = building.center;
@@ -2876,6 +2962,10 @@ void Game::RenderInterior()
 	for (const NoctisTreePlacement& placement : NoctisTrees)
 	{
 		const WorldPoint position = placement.position;
+		const auto bounds = BuildMeshCollision(position.x, position.y, placement.mesh,
+			placement.scale, placement.yaw, 1.0f, 1.0f);
+		m_VisibleScenery.push_back({position, placement.mesh, placement.scale, placement.yaw,
+			bounds.halfWidth, bounds.halfHeight});
 		CreateSceneActor("NoctisTree", position.x, position.y, 0.0f, 1,
 			position.x + position.y, [this, placement](const ActorTransform& transform)
 		{
@@ -2895,6 +2985,7 @@ void Game::RenderInterior()
 			}
 		});
 	}
+	DrawVoidPortals();
 	CreatePersonalShipInteriorActors(TutorialPersonalShipDockPosition);
 	CreateSceneActor("Player",
 		m_Player.x,
@@ -3099,7 +3190,7 @@ void Game::RenderInterior()
 			});
 	}
 	m_SceneGraph.Render();
-	DrawWorldHealthBars();
+	WorldVisibility::DrawOverlays(*this);
 	m_Renderer->SetSceneMetrics(m_SceneGraph.VisibleActorCount(),
 		m_SceneGraph.CulledActorCount(),
 		m_SceneGraph.ActorPoolSize(),
@@ -3107,77 +3198,6 @@ void Game::RenderInterior()
 		m_SceneGraph.SortTimeMs(),
 		m_SceneGraph.ActorRenderTimeMs());
 
-	if (m_CurrentShip == 0)
-	{
-		auto silhouette = [this](const WorldPoint& point, const char* mesh, float scale,
-			float rotation, float red, float green, float blue, float baseHeight = 0.0f)
-		{
-			const ScreenPoint screen = WorldToScreen(point.x, point.y, baseHeight);
-			const float modelHeight = scale * m_ModelLibrary.GetGroundedMeshHeight(mesh, 1.0f);
-			if (std::fabs(screen.x) > m_Renderer->Width() * 0.5f + 80.0f ||
-				screen.y > m_Renderer->Height() * 0.5f ||
-				screen.y + modelHeight < -m_Renderer->Height() * 0.5f)
-				return;
-			for (const NoctisBuilding& building : NoctisBuildings)
-			{
-				const char* buildingMesh = m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh;
-				const Obstacle bounds = BuildMeshCollision(building.center.x, building.center.y,
-					buildingMesh, NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
-				const float dx = point.x - bounds.x;
-				const float dy = point.y - bounds.y;
-				const float entry = std::max(-bounds.halfWidth - dx, -bounds.halfHeight - dy);
-				const float exit = std::min(bounds.halfWidth - dx, bounds.halfHeight - dy);
-				if (entry > exit || exit <= 0.0f)
-					continue;
-				const float worldToMesh = (TileWidth * 0.5f) / NoctisBuildingScale;
-				const bool relay = BuildingRenderer::Yaw(buildingMesh) != 0.0f;
-				if (!m_ModelLibrary.OccludesIsometricPoint(buildingMesh,
-					dx * worldToMesh, dy * worldToMesh,
-					(baseHeight + modelHeight * 0.5f) / NoctisBuildingScale, relay))
-					continue;
-				const float color[] = {red, green, blue};
-				m_ModelLibrary.DrawMesh(m_Renderer, mesh, screen.x, screen.y, scale,
-					rotation, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, false, color);
-				return;
-			}
-		};
-		auto yaw = [](const WorldPoint& facing) {
-			return std::atan2(facing.y, facing.x) + ModelForwardAxisCorrection;
-		};
-		for (const Projectile& shot : m_Projectiles)
-		{
-			const bool npcShot = shot.ownerType == ProjectileOwnerSurvivor;
-			silhouette(shot.position, ProjectileMesh(shot), ProjectileMeshScale(shot),
-				yaw(shot.velocity), npcShot ? 1.0f : 0.25f,
-				npcShot ? 0.22f : 0.70f, npcShot ? 0.22f : 1.0f, 29.0f);
-		}
-		if (m_PlayerHealth > 0.0f)
-			silhouette(m_Player, "humanoid_armed_body", 18.0f, yaw(m_LastMoveDirection), 0.25f, 0.70f, 1.0f);
-		for (const NeutralNpc& npc : m_NeutralNpcs)
-			if (!npc.dead && npc.health > 0.0f)
-				silhouette(npc.position, "humanoid_soldier", 18.0f, 1.57f, 1.0f, 1.0f, 1.0f);
-		for (const LevelSurvivor& npc : m_TutorialSurvivors)
-			if (npc.health > 0.0f)
-				silhouette(npc.position, "humanoid_soldier", 18.0f, yaw(npc.aimDirection),
-					1.0f, npc.confused ? 0.22f : 1.0f, npc.confused ? 0.22f : 1.0f);
-		for (const Enemy& enemy : m_Enemies)
-			if (enemy.active && enemy.health > 0)
-				silhouette(enemy.position, "void_quadruped", 17.0f, yaw(enemy.facingDirection),
-					0.78f, 0.34f, 1.0f);
-		for (const VoidPortal& portal : m_VoidPortals)
-			if (portal.health > 0)
-				silhouette(portal.position, VoidEmergenceMesh(portal.size),
-					VoidEmergenceScale(portal.size), 0.0f, 0.78f, 0.34f, 1.0f);
-		const char* recordMeshes[] = {"replacement_tutorial_record_0",
-			"replacement_tutorial_record_1", "replacement_tutorial_record_2"};
-		for (int i = 0; i < 3; ++i)
-			silhouette(TutorialRecordPositions[i], recordMeshes[i], 18.0f, 0.0f, 1.0f, 0.87f, 0.24f);
-		silhouette(TerminalPosition, "replacement_medical_terminal", 18.0f, 0.0f, 1.0f, 0.87f, 0.24f);
-		if (!m_CoreRecovered)
-			silhouette(CorePosition, "replacement_nav_core_marker", 24.0f, 0.0f, 1.0f, 0.87f, 0.24f);
-		if (m_CoreRecovered && !m_SignalChecked)
-			silhouette(SignalPosition, "replacement_rescue_signal", 22.0f, 0.0f, 1.0f, 0.87f, 0.24f);
-	}
 }
 
 void Game::SetDialogue(
@@ -3828,6 +3848,8 @@ void Game::CreateInteriorPropActors(const std::vector<InteriorPropPlacement>& pr
 			});
 		if (m_Mode == FirstLevel)
 			actor->SetVisible(true);
+		m_VisibleScenery.push_back({prop.position, prop.meshName, prop.scale, prop.rotation,
+			footprint.halfWidth, footprint.halfHeight});
 	}
 }
 
@@ -3862,6 +3884,7 @@ void Game::DrawAsteroid(const Asteroid& asteroid)
 
 void Game::RenderFirstLevel()
 {
+	m_VisibleScenery.clear();
 	m_SceneGraph.Clear();
 	m_Renderer->BeginFrame(0.008f, 0.014f, 0.025f, 1.0f);
 	int screenWidth = m_Renderer->Width();
@@ -3891,6 +3914,7 @@ void Game::RenderFirstLevel()
 		}
 	}
 	CreateInteriorPropActors(m_LevelInteriorProps);
+	DrawVoidPortals();
 
 	CreateSceneActor("Player",
 		m_Player.x,
@@ -3949,7 +3973,7 @@ void Game::RenderFirstLevel()
 	}
 
 	m_SceneGraph.Render();
-	DrawWorldHealthBars();
+	WorldVisibility::DrawOverlays(*this);
 	m_Renderer->SetSceneMetrics(m_SceneGraph.VisibleActorCount(),
 		m_SceneGraph.CulledActorCount(),
 		m_SceneGraph.ActorPoolSize(),

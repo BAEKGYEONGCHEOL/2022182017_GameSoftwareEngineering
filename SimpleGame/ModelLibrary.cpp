@@ -316,7 +316,7 @@ void ModelLibrary::PrecacheMesh(const std::string& meshName,
 }
 
 bool ModelLibrary::OccludesIsometricPoint(
-	const std::string& meshName, float x, float y, float z, bool halfTurn) const
+	const std::string& meshName, float x, float y, float z, float rotation) const
 {
 	const auto mesh = m_Meshes.find(meshName);
 	if (mesh == m_Meshes.end())
@@ -324,13 +324,18 @@ bool ModelLibrary::OccludesIsometricPoint(
 	// The camera ray advances equally along all three mesh axes.
 	const float u = x - y;
 	const float v = z - (x + y) * 0.5f;
-	const float sign = halfTurn ? -1.0f : 1.0f;
+	const float cosine = std::cos(rotation);
+	const float sine = std::sin(rotation);
+	auto uOf = [&](const float* p) { return (cosine - sine) * p[0] - (cosine + sine) * p[1]; };
+	auto vOf = [&](const float* p) {
+		return p[2] - ((cosine + sine) * p[0] + (cosine - sine) * p[1]) * 0.5f;
+	};
 	for (const MeshTriangle& triangle : mesh->second)
 	{
 		const float* p = triangle.positions;
-		const float au = sign * (p[0] - p[1]), av = p[2] - sign * (p[0] + p[1]) * 0.5f;
-		const float bu = sign * (p[3] - p[4]) - au, bv = p[5] - sign * (p[3] + p[4]) * 0.5f - av;
-		const float cu = sign * (p[6] - p[7]) - au, cv = p[8] - sign * (p[6] + p[7]) * 0.5f - av;
+		const float au = uOf(p), av = vOf(p);
+		const float bu = uOf(p + 3) - au, bv = vOf(p + 3) - av;
+		const float cu = uOf(p + 6) - au, cv = vOf(p + 6) - av;
 		const float area = bu * cv - bv * cu;
 		if (area >= -0.00001f)
 			continue;

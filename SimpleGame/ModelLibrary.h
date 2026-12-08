@@ -70,7 +70,7 @@ class ModelLibrary
 	float GetGroundedMeshHeight(const std::string& meshName, float fallback) const;
 	float GetIsometricMeanRadius(const std::string& meshName, float fallback) const;
 	bool OccludesIsometricPoint(
-		const std::string& meshName, float x, float y, float z, bool halfTurn) const;
+		const std::string& meshName, float x, float y, float z, float rotation) const;
 	bool GetMeshHalfExtents(const std::string& meshName,
 		float rotation,
 		float& halfWidth,

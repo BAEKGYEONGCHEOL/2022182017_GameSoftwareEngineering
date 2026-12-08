@@ -293,6 +293,8 @@ class Game
 
 	void RenderInterior();
 	class BuildingRenderer;
+	class WorldVisibility;
+	std::vector<InteriorPropPlacement> m_VisibleScenery;
 	void RenderSpace();
 	void RenderDestination();
 	void RenderFirstLevel();
