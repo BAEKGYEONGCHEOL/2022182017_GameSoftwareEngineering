@@ -118,527 +118,61 @@ void Game::UpdateFirstLevel(float deltaSeconds)
 			m_Player.y = nextY;
 	}
 
-	if ((m_KeyPressed['e'] || m_KeyPressed['E']) && !m_LevelWeaponCollected &&
-		IsNear(FirstLevelWeaponPosition, 1.2f))
-	{
-		m_LevelWeaponCollected = true;
-		m_Quest = EarnExperience;
-		SetMessage(L"훈련용 펄스 소총 획득: 12발 탄창. R 키로 탄창을 교체합니다.", 4.0f);
-	}
-	else if (m_KeyPressed['e'] || m_KeyPressed['E'])
-	{
-		bool interactionHandled = false;
-		for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
-		{
-			if (m_LevelEngineActive[engineIndex] ||
-				!IsNear(m_LevelEnginePositions[engineIndex], 1.45f))
-				continue;
-			m_LevelEngineActive[engineIndex] = true;
-			interactionHandled = true;
-			int activeCount = 0;
-			for (int countIndex = 0; countIndex < ErebusEngineCount; ++countIndex)
-				if (m_LevelEngineActive[countIndex])
-					++activeCount;
-			if (activeCount == ErebusEngineCount)
-				SetMessage(L"보조 엔진이 모두 가동되었습니다. 중앙 시스템 제어 장치의 감염막이 약해집니다.", 4.0f);
-			else
-				SetMessage(L"보조 엔진 가동: " + std::to_wstring(activeCount) + L" / " + std::to_wstring(ErebusEngineCount), 2.5f);
-			break;
-		}
-
-		if (!interactionHandled && IsNear(m_LevelControlPosition, 1.5f))
-		{
-			interactionHandled = true;
-			if (!AreLevelEnginesActive())
-				SetMessage(L"시스템 제어 장치가 감염막에 잠겨 있습니다. 보조 엔진을 모두 가동하십시오.", 4.0f);
-			else if (!AreLevelHostilesCleared())
-				SetMessage(L"모든 출현구를 파괴하고 남은 공허종과 공황 분대를 처치하십시오.", 4.0f);
-			else if (!AllStoryDocumentsRead())
-				SetMessage(L"출항 전에 에레보스의 현장 기록을 모두 확인하십시오.", 4.0f);
-			else
-			{
-				m_ErebusSystemsOnline = true;
-				m_Quest = BoardPersonalShipToNoctis;
-				SetMessage(L"에레보스 시스템 복구 완료. 도킹 통로를 따라 개인 우주선으로 복귀하십시오.", 4.5f);
-				return;
-			}
-		}
-		if (!interactionHandled && m_Quest == BoardPersonalShipToNoctis &&
-			IsNear(WorldPoint{-57.0f, -54.0f}, 1.6f))
-		{
-			m_Quest = ReturnToNoctis;
-			BeginPersonalShipTravel(0);
-			return;
-		}
-		for (size_t index = 0; index < m_StoryDocuments.size(); ++index)
-		{
-			if (interactionHandled)
-				break;
-			StoryDocument& document = m_StoryDocuments[index];
-			if (!IsNear(document.position, 1.1f))
-				continue;
-
-			document.read = true;
-			if (document.documentId == 0)
-			{
-				SetMessage(
-					L"작전 기록: 지휘부는 민간인 대피가 끝나기 전에 이 구역을 봉쇄했다.", 4.5f);
-			}
-			else if (document.documentId == 1)
-			{
-				SetMessage(
-					L"의무관 기록: 공허종 정찰체 하나가 무기를 버린 부상자를 지나쳤다.", 4.5f);
-			}
-			else
-			{
-				SetMessage(
-					L"찢어진 명령서: '모든 외계 신호는 기만이다.' 발령 시각은 첫 공격보다 이르다.",
-					4.5f);
-			}
-			interactionHandled = true;
-			break;
-		}
-
-		for (size_t index = 0; index < m_LevelSurvivors.size() && !interactionHandled; ++index)
-		{
-			LevelSurvivor& survivor = m_LevelSurvivors[index];
-			if (survivor.health <= 0 || !IsNear(survivor.position, 1.3f))
-				continue;
-			if (survivor.confused)
-			{
-				SetDialogue(L"무장 생존자: 다가오지 마! 전부 공허종이야!", survivor.position, 3.0f);
-				interactionHandled = true;
-				break;
-			}
-
-			SetDialogue(SurvivorDialogue(survivor), survivor.position, 5.0f);
-			survivor.talked = true;
-			interactionHandled = true;
-		}
-	}
-
-	if (m_MousePressed)
-		HandleAttack();
-
-	const std::chrono::steady_clock::time_point enemyStart = std::chrono::steady_clock::now();
-	UpdateEnemies(deltaSeconds);
-	const std::chrono::steady_clock::time_point survivorStart = std::chrono::steady_clock::now();
-	UpdateLevelSurvivors(deltaSeconds);
-	const std::chrono::steady_clock::time_point projectileStart = std::chrono::steady_clock::now();
-	UpdateProjectiles(deltaSeconds);
-	const std::chrono::steady_clock::time_point projectileEnd = std::chrono::steady_clock::now();
-	m_EnemyAiTimeMs = std::chrono::duration<double, std::milli>(survivorStart - enemyStart).count();
-	m_SurvivorAiTimeMs =
-		std::chrono::duration<double, std::milli>(projectileStart - survivorStart).count();
-	m_ProjectileCollisionTimeMs =
-		std::chrono::duration<double, std::milli>(projectileEnd - projectileStart).count();
-	ApplyStatInput();
-
-	if ((m_KeyPressed['r'] || m_KeyPressed['R']) && m_LevelWeaponCollected && m_ReloadTimer <= 0.0f)
-	{
-		if (m_AmmoInMagazine >= 12)
-			SetMessage(L"현재 탄창이 이미 가득 차 있습니다.", 1.4f);
-		else
-		{
-			m_ReloadTimer = std::max(0.45f, 1.05f - static_cast<float>(m_Agility - 1) * 0.08f);
-			SetMessage(L"새 탄창을 장전하고 있습니다...", m_ReloadTimer);
-		}
-	}
-
-	for (size_t index = 0; index < m_ExperienceOrbs.size();)
-	{
-		m_ExperienceOrbs[index].life -= deltaSeconds;
-		if (m_ExperienceOrbs[index].life <= 0.0f)
-			m_ExperienceOrbs.erase(m_ExperienceOrbs.begin() + index);
-		else
-			++index;
-	}
 }
 
 void Game::GenerateFirstLevel()
 {
-	struct Room
-	{
-		int centerX;
-		int centerY;
-		int halfWidth;
-		int halfHeight;
-	};
-
-	m_FirstLevelTiles.assign(m_FirstLevelSize * m_FirstLevelSize, 0);
-	int halfSize = m_FirstLevelSize / 2;
-	std::mt19937 random(m_LevelSeed);
-	std::uniform_int_distribution<int> roomJitter(-3, 3);
-	std::uniform_int_distribution<int> roomRadius(5, 8);
-
-	const WorldPoint roomAnchors[] = {
-		{0.0f, 0.0f},
-		{-24.0f, 0.0f},
-		{24.0f, 0.0f},
-		{-48.0f, 0.0f},
-		{48.0f, 0.0f},
-		{-48.0f, -25.0f},
-		{-24.0f, -25.0f},
-		{0.0f, -25.0f},
-		{24.0f, -25.0f},
-		{48.0f, -25.0f},
-		{-48.0f, 25.0f},
-		{-24.0f, 25.0f},
-		{0.0f, 25.0f},
-		{24.0f, 25.0f},
-		{48.0f, 25.0f},
-		{-36.0f, -49.0f},
-		{-12.0f, -49.0f},
-		{12.0f, -49.0f},
-		{36.0f, -49.0f},
-		{-24.0f, 49.0f},
-		{0.0f, 49.0f},
-		{24.0f, 49.0f},
-	};
-	const int roomCount = sizeof(roomAnchors) / sizeof(roomAnchors[0]);
-
-	std::vector<Room> rooms;
-	const int sectorsPerAxis = 8;
-	const int homeSector = 4;
-	const int sectorCenters[sectorsPerAxis] = {-446, -334, -222, -111, 0, 148, 297, 446};
-	int sectorStarts[sectorsPerAxis][sectorsPerAxis] = {};
-	for (int sectorY = 0; sectorY < sectorsPerAxis; ++sectorY)
-	{
-		for (int sectorX = 0; sectorX < sectorsPerAxis; ++sectorX)
-		{
-			const int start = static_cast<int>(rooms.size());
-			sectorStarts[sectorY][sectorX] = start;
-			for (int roomIndex = 0; roomIndex < roomCount; ++roomIndex)
-			{
-				int jitterX = roomIndex == 0 ? 0 : roomJitter(random);
-				int jitterY = roomIndex == 0 ? 0 : roomJitter(random);
-				Room room = {
-					halfSize + sectorCenters[sectorX] +
-						static_cast<int>(roomAnchors[roomIndex].x) + jitterX,
-					halfSize + sectorCenters[sectorY] +
-						static_cast<int>(roomAnchors[roomIndex].y) + jitterY,
-					roomRadius(random),
-					roomRadius(random),
-				};
-				if (roomIndex != 0)
-				{
-					const unsigned int layout = random() % 7;
-					if (layout == 0)
-					{
-						room.halfWidth = 12 + static_cast<int>(random() % 5);
-						room.halfHeight = 5;
-					}
-					else if (layout == 1)
-					{
-						room.halfWidth = 5;
-						room.halfHeight = 12 + static_cast<int>(random() % 5);
-					}
-					else if (layout == 2)
-					{
-						room.halfWidth = 11 + static_cast<int>(random() % 4);
-						room.halfHeight = 10 + static_cast<int>(random() % 4);
-					}
-				}
-				// Keep the hull outline inside the grid, including edge-sector hangars.
-				room.halfWidth = (std::min)(room.halfWidth,
-					(std::min)(room.centerX - 1, m_FirstLevelSize - 2 - room.centerX));
-				room.halfHeight = (std::min)(room.halfHeight,
-					(std::min)(room.centerY - 1, m_FirstLevelSize - 2 - room.centerY));
-				rooms.push_back(room);
-
-				for (int y = room.centerY - room.halfHeight; y <= room.centerY + room.halfHeight; ++y)
-				{
-					for (int x = room.centerX - room.halfWidth; x <= room.centerX + room.halfWidth; ++x)
-					{
-						if (x > 0 && x < m_FirstLevelSize - 1 && y > 0 && y < m_FirstLevelSize - 1)
-							m_FirstLevelTiles[y * m_FirstLevelSize + x] = 2;
-					}
-				}
-			}
-		}
-	}
-
-	auto carveTile = [this](int x, int y)
-	{
-		for (int offsetY = -1; offsetY <= 1; ++offsetY)
-		{
-			for (int offsetX = -1; offsetX <= 1; ++offsetX)
-			{
-				int tileX = x + offsetX;
-				int tileY = y + offsetY;
-				if (tileX > 0 && tileX < m_FirstLevelSize - 1 && tileY > 0 &&
-					tileY < m_FirstLevelSize - 1 &&
-					m_FirstLevelTiles[tileY * m_FirstLevelSize + tileX] == 0)
-				{
-					m_FirstLevelTiles[tileY * m_FirstLevelSize + tileX] = 1;
-				}
-			}
-		}
-	};
-
-	std::vector<WorldPoint> corridorPatrols;
-	auto connectRooms = [&random, &rooms, &carveTile, &corridorPatrols, halfSize](
-							int firstRoom, int secondRoom)
-	{
-		int x = rooms[firstRoom].centerX;
-		int y = rooms[firstRoom].centerY;
-		int targetX = rooms[secondRoom].centerX;
-		int targetY = rooms[secondRoom].centerY;
-		bool horizontalFirst = (random() & 1u) == 0u;
-		std::vector<WorldPoint> corridorPath;
-
-		auto carveHorizontal = [&]()
-		{
-			while (x != targetX)
-			{
-				carveTile(x, y);
-				corridorPath.push_back(
-					{static_cast<float>(x - halfSize), static_cast<float>(y - halfSize)});
-				x += x < targetX ? 1 : -1;
-			}
-		};
-
-		auto carveVertical = [&]()
-		{
-			while (y != targetY)
-			{
-				carveTile(x, y);
-				corridorPath.push_back(
-					{static_cast<float>(x - halfSize), static_cast<float>(y - halfSize)});
-				y += y < targetY ? 1 : -1;
-			}
-		};
-
-		if (horizontalFirst)
-		{
-			carveHorizontal();
-			carveVertical();
-		}
-		else
-		{
-			carveVertical();
-			carveHorizontal();
-		}
-		carveTile(targetX, targetY);
-		if (!corridorPath.empty())
-			corridorPatrols.push_back(corridorPath[corridorPath.size() / 2]);
-	};
-
-	const int connections[][2] = {
-		{0, 1},
-		{0, 2},
-		{1, 3}, {2, 4},
-		{3, 5}, {1, 6}, {0, 7}, {2, 8}, {4, 9},
-		{3, 10}, {1, 11}, {0, 12}, {2, 13}, {4, 14},
-		{5, 15}, {6, 16}, {7, 17}, {9, 18},
-		{11, 19}, {12, 20}, {13, 21},
-		{5, 6}, {6, 7}, {7, 8}, {8, 9},
-		{10, 11}, {11, 12}, {12, 13}, {13, 14},
-		{15, 16}, {16, 17}, {17, 18},
-		{19, 20}, {20, 21},
-	};
-	const int connectionCount = sizeof(connections) / sizeof(connections[0]);
-	const int requiredConnections = roomCount - 1;
-	const int homeStart = sectorStarts[homeSector][homeSector];
-	for (int connectionIndex = 0; connectionIndex < connectionCount; ++connectionIndex)
-	{
-		if (connectionIndex < requiredConnections || random() % 5 == 0)
-			connectRooms(homeStart + connections[connectionIndex][0],
-				homeStart + connections[connectionIndex][1]);
-	}
-	const size_t homePatrolCount = corridorPatrols.size();
-	for (int sectorY = 0; sectorY < sectorsPerAxis; ++sectorY)
-	{
-		for (int sectorX = 0; sectorX < sectorsPerAxis; ++sectorX)
-		{
-			const int start = sectorStarts[sectorY][sectorX];
-			if (start != homeStart)
-			{
-				for (int index = 0; index < connectionCount; ++index)
-				{
-					if (index < requiredConnections || random() % 5 == 0)
-						connectRooms(start + connections[index][0], start + connections[index][1]);
-				}
-			}
-			const bool connectWest = sectorX > 0 && (sectorY == 0 || random() % 2 == 0);
-			if (connectWest)
-				connectRooms(sectorStarts[sectorY][sectorX - 1] + 4, start + 3);
-			if (sectorY > 0 && (!connectWest || random() % 5 == 0))
-				connectRooms(sectorStarts[sectorY - 1][sectorX] + 20, start + 16);
-		}
-	}
-	corridorPatrols.resize(homePatrolCount);
-	// Keep the original placement indices relative to the docking sector.
-	std::rotate(rooms.begin(), rooms.begin() + homeStart, rooms.begin() + homeStart + roomCount);
-
-	// A fixed docking bay in the south-west corner connects the personal ship to Erebus.
-	const int dockX = halfSize - 57;
-	const int dockY = halfSize - 57;
-	for (int y = dockY - 4; y <= dockY + 4; ++y)
-	{
-		for (int x = dockX - 4; x <= dockX + 4; ++x)
-		{
-			if (x > 0 && y > 0 && x < m_FirstLevelSize - 1 && y < m_FirstLevelSize - 1)
-				m_FirstLevelTiles[y * m_FirstLevelSize + x] = 2;
-		}
-	}
-	int dockCorridorX = dockX;
-	int dockCorridorY = dockY;
-	while (dockCorridorX != rooms[15].centerX)
-	{
-		carveTile(dockCorridorX, dockCorridorY);
-		dockCorridorX += dockCorridorX < rooms[15].centerX ? 1 : -1;
-	}
-	while (dockCorridorY != rooms[15].centerY)
-	{
-		carveTile(dockCorridorX, dockCorridorY);
-		dockCorridorY += dockCorridorY < rooms[15].centerY ? 1 : -1;
-	}
-	carveTile(rooms[15].centerX, rooms[15].centerY);
-
+	// 1440² is just over twice the area of the former 1016² grid.
+	m_FirstLevelSize = 1440;
+	const int half = m_FirstLevelSize / 2;
+	m_FirstLevelTiles.resize(m_FirstLevelSize * m_FirstLevelSize);
 	m_FirstLevelFloorVisuals.clear();
 	m_FirstLevelWallVisuals.clear();
-	for (int tileY = 0; tileY < m_FirstLevelSize; ++tileY)
-	{
-		for (int tileX = 0; tileX < m_FirstLevelSize; ++tileX)
-		{
-			const int tile = m_FirstLevelTiles[tileY * m_FirstLevelSize + tileX];
-			const WorldPoint position = {
-				static_cast<float>(tileX - halfSize), static_cast<float>(tileY - halfSize)};
-			if (tile > 0)
-			{
-				const float variation =
-					static_cast<float>((tileX * 13 + tileY * 7 + m_LevelSeed) % 5) * 0.006f;
-				m_FirstLevelFloorVisuals.push_back({position, tile, variation});
-			}
-			else if (tileX > 0 && tileY > 0 && tileX < m_FirstLevelSize - 1 &&
-					 tileY < m_FirstLevelSize - 1)
-			{
-				const bool besideFloor =
-					m_FirstLevelTiles[tileY * m_FirstLevelSize + tileX - 1] > 0 ||
-					m_FirstLevelTiles[tileY * m_FirstLevelSize + tileX + 1] > 0 ||
-					m_FirstLevelTiles[(tileY - 1) * m_FirstLevelSize + tileX] > 0 ||
-					m_FirstLevelTiles[(tileY + 1) * m_FirstLevelSize + tileX] > 0;
-				if (besideFloor)
-					m_FirstLevelWallVisuals.push_back(position);
-			}
-		}
-	}
-
-	auto toWorld = [halfSize](const Room& room, float offsetX, float offsetY)
-	{
-		return WorldPoint{static_cast<float>(room.centerX - halfSize) + offsetX,
-			static_cast<float>(room.centerY - halfSize) + offsetY};
-	};
-	m_LevelEnginePositions[0] = toWorld(rooms[3], -2.0f, 0.0f);
-	m_LevelEnginePositions[1] = toWorld(rooms[4], 2.0f, 0.0f);
-	m_LevelEnginePositions[2] = toWorld(rooms[16], 0.0f, -2.0f);
-	m_LevelEnginePositions[3] = toWorld(rooms[20], 0.0f, 2.0f);
-	for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
-		m_LevelEngineActive[engineIndex] = false;
-	m_LevelControlPosition = toWorld(rooms[0], 2.5f, 0.0f);
 	m_LevelInteriorProps.clear();
-
-	m_Player = {-52.0f, -57.0f};
-	m_StoryDocuments.clear();
-	m_StoryDocuments.push_back({toWorld(rooms[1], 2.0f, -0.5f), 0, false});
-	m_StoryDocuments.push_back({toWorld(rooms[10], -1.5f, 1.0f), 1, false});
-	m_StoryDocuments.push_back({toWorld(rooms[21], -1.5f, 1.5f), 2, false});
 	m_LevelSurvivors.clear();
-	const int squadRoomIndices[] = {3, 6, 9, 11};
-	const WorldPoint squadOffsets[] = {{-1.3f, -0.9f}, {1.3f, -0.9f}, {0.0f, 1.4f}};
-	for (int survivorIndex = 0; survivorIndex < 20; ++survivorIndex)
-	{
-		const int pattern = survivorIndex % 10;
-		const bool squadMember = survivorIndex < 12;
-		const int squadIndex = survivorIndex / 3;
-		const int roomIndex = squadMember ? squadRoomIndices[squadIndex] : survivorIndex - 6;
-		const WorldPoint offset = squadMember ? squadOffsets[survivorIndex % 3]
-			: WorldPoint{survivorIndex % 2 == 0 ? -1.4f : 1.4f,
-				survivorIndex % 3 == 0 ? -1.2f : 0.8f};
-		const float fear = 0.28f + static_cast<float>((survivorIndex * 17) % 68) / 100.0f;
-		const bool armed = squadMember;
-		const bool confused = squadMember;
-		const WorldPoint position = toWorld(rooms[roomIndex], offset.x, offset.y);
-		m_LevelSurvivors.push_back(
-			{position, survivorIndex, false, pattern, 3, fear, 0.0f, 0.5f, position, armed, confused, {1.0f, 0.0f}, -1});
-	}
-
 	m_Enemies.clear();
-	const WorldPoint enemyOffsets[] = {{-2.0f, -1.5f}, {2.0f, 1.0f}, {0.0f, 2.0f}};
-	for (int roomIndex = 1; roomIndex < roomCount; ++roomIndex)
-	{
-		int enemyCount = roomIndex % 4 == 0 ? 1 : 2;
-		for (int enemyIndex = 0; enemyIndex < enemyCount; ++enemyIndex)
-		{
-			WorldPoint position =
-				toWorld(rooms[roomIndex], enemyOffsets[enemyIndex].x, enemyOffsets[enemyIndex].y);
-			m_Enemies.push_back(
-				{position, 3, true, 0.0f, position, static_cast<float>(roomIndex * 3 + enemyIndex)});
-		}
-	}
-	for (size_t patrolIndex = 0; patrolIndex < corridorPatrols.size(); patrolIndex += 2)
-		m_Enemies.push_back({corridorPatrols[patrolIndex],
-			3,
-			true,
-			0.0f,
-			corridorPatrols[patrolIndex],
-			static_cast<float>(patrolIndex) * 0.73f});
-	const int extraSectors = sectorsPerAxis * sectorsPerAxis - 1;
-	const int extraEnemies = 216 - static_cast<int>(m_Enemies.size());
-	const int extraSurvivors = static_cast<int>(m_LevelSurvivors.size()) * 3;
-	int sector = 0;
-	for (int start = roomCount; start < static_cast<int>(rooms.size()); start += roomCount, ++sector)
-	{
-		const int enemies = (sector + 1) * extraEnemies / extraSectors -
-			sector * extraEnemies / extraSectors;
-		for (int index = 0; index < enemies; ++index)
-		{
-			const WorldPoint position = toWorld(rooms[start + 5 + index * 4], 0.0f, 0.0f);
-			m_Enemies.push_back({position, 3, true, 0.0f, position,
-				static_cast<float>(sector + index)});
-		}
-		if ((sector + 1) * extraSurvivors / extraSectors > sector * extraSurvivors / extraSectors)
-		{
-			const WorldPoint position = toWorld(rooms[start + 2], 1.4f, 0.8f);
-			const int id = static_cast<int>(m_LevelSurvivors.size());
-			const bool confused = sector % 4 == 0;
-			m_LevelSurvivors.push_back({position, id, false, id % 10, 3, 0.65f, 0.0f,
-				0.5f, position, confused, confused, {1.0f, 0.0f}, -1});
-		}
-		const Room& serviceRoom = rooms[start + 16];
-		if (sector % 8 == 0)
-			m_LevelEnginePositions[4 + sector / 8] = toWorld(serviceRoom, 2.0f, 0.0f);
-	}
+	m_VoidPortals.clear();
+	m_StoryDocuments.clear();
+	m_Projectiles.clear();
+	m_ExperienceOrbs.clear();
+	m_Player = {-52.0f, -57.0f};
 
-	// Keep buildings away from crossing axes and combat spawns in the room center.
-	const char* streetBuildings[] = {
-		"CITY_01_TerraceHousing_Burning",
-		"CITY_02_RoundClinic_Collapsed",
-		"CITY_03_SkybridgeOffices_Burning",
-		"CITY_04_PowerPlant_Unpowered",
-		"CITY_05_CommsTower_Collapsed"
-	};
-	const int streetBuildingCount = sizeof(streetBuildings) / sizeof(streetBuildings[0]);
-	for (int start = 0; start < static_cast<int>(rooms.size()); start += roomCount)
-	{
-		const int district = start / roomCount;
-		const Room& room = rooms[start + 18];
-		const WorldPoint position = toWorld(room, 3.1f, -3.1f);
-		const char* mesh = streetBuildings[district % streetBuildingCount];
-		const float scale = 15.0f;
-		float meshHalfWidth = 0.0f;
-		float meshHalfHeight = 0.0f;
-		if (!m_ModelLibrary.GetMeshHalfExtents(mesh, 0.0f, meshHalfWidth, meshHalfHeight))
-			continue;
-		const Obstacle footprint = BuildMeshCollision(
-			position.x, position.y, mesh, scale, 0.0f, 1.4f, 1.1f);
-		const float clearance = std::max(footprint.halfWidth, footprint.halfHeight) + 0.35f;
-		if (IsFirstLevelAreaWalkable(position.x, position.y, clearance))
-			m_LevelInteriorProps.push_back({position, mesh, scale, 0.0f, 1.4f, 1.1f});
-	}
-	AssignSurvivorSquads(m_LevelSurvivors);
-	CreateVoidPortals();
+	for (int y = -half; y < half; ++y)
+		for (int x = -half; x < half; ++x)
+		{
+			const bool road = std::abs(x % 80) <= 5 || std::abs(y % 80) <= 5;
+			const bool ruinedDistrict = (x > -400 && x < 400 && y > -400 && y < 400);
+			m_FirstLevelTiles[(y + half) * m_FirstLevelSize + x + half] =
+				road ? 3 : ruinedDistrict ? 2 : 1;
+		}
+
+	const char* buildings[] = {"CITY_01_TerraceHousing_Unpowered",
+		"CITY_02_RoundClinic_Collapsed", "CITY_03_SkybridgeOffices_Burning",
+		"CITY_04_PowerPlant_Unpowered", "CITY_05_CommsTower_Collapsed"};
+	const char* trees[] = {"TREE_01_Umbrella_Living", "TREE_02_Columnar_Dead",
+		"TREE_03_RoundCrown_Living", "TREE_04_OpenCrown_Dead", "TREE_05_Weeping_Living"};
+	std::mt19937 random(m_LevelSeed);
+	std::uniform_int_distribution<int> variant(0, 4);
+	std::uniform_int_distribution<int> jitter(-3, 3);
+	for (int y = -half; y < half; y += 80)
+		for (int x = -half; x < half; x += 80)
+		{
+			const bool district = x >= -400 && x < 400 && y >= -400 && y < 400;
+			if (district)
+			{
+				m_LevelInteriorProps.push_back({{x + 23.0f, y + 42.0f},
+					buildings[variant(random)], 20.0f, 0.0f, 2.0f, 2.0f});
+				m_LevelInteriorProps.push_back({{x + 55.0f, y + 55.0f},
+					buildings[variant(random)], 20.0f, 0.0f, 2.0f, 2.0f});
+			}
+			const int treeRows = district ? 1 : 3;
+			for (int row = 0; row < treeRows; ++row)
+				for (int column = 0; column < 3; ++column)
+					m_LevelInteriorProps.push_back({
+						{x + 15.0f + column * 19.0f + jitter(random),
+						 y + 16.0f + row * 19.0f + jitter(random)},
+						trees[variant(random)], 16.0f, 0.0f, 0.26f, 0.26f});
+		}
 	RebuildMonitoringMapCache();
 }
 

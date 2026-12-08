@@ -60,6 +60,8 @@
     const escapeText = value => String(value ?? '');
     const statusNames = {current_secured:'현재 지역 · 안정',current_emergency:'현재 지역 · 비상',secured:'안정',emergency:'비상',unvisited:'미방문',current_contested:'현재 지역 · 교전 중',contested:'교전 중',current_reached:'현재 지역 · 도착',remote_distress:'원격 조난 신호',remote_contested:'원격 교전 중',remote_lockdown:'원격 봉쇄 중'};
     const atmosphereNames = {emergency_recovery:'비상 복구',contested_refugee_ship:'난민선 교전',quarantine_silence:'격리 구역의 정적',industrial_panic:'산업 구역의 공황',military_lockdown:'군사 봉쇄',unknown:'정보 없음'};
+    statusNames.current_exploration = '현재 지역 · 탐색';
+    statusNames.exploration = '탐색 지역';
     const stateNames = {dead:'사망',panic:'공황',frightened:'공포',stable:'안정'};
     let previousSnapshot=null, currentSnapshot=null, mapSnapshot=null, transitionStarted=0, minimapLayoutKey='', updateInFlight=false;
     const minimapViews=new Map(), transitionDuration=90;
@@ -136,7 +138,7 @@
         context.fillStyle='#040b10'; context.fillRect(0,0,canvas.width,canvas.height);
         const orderedTerrain=[...terrain].sort((left,right)=>(left[0]+left[1])-(right[0]+right[1]));
         for (const tile of orderedTerrain) {
-          const screen=projector({x:tile[0],y:tile[1]}),halfWidth=screen.scale,halfHeight=screen.scale*.5;
+          const screen=projector({x:tile[0],y:tile[1]}),halfWidth=screen.scale*(tile[3] || 1),halfHeight=halfWidth*.5;
           context.beginPath(); context.moveTo(screen.x,screen.y-halfHeight); context.lineTo(screen.x+halfWidth,screen.y); context.lineTo(screen.x,screen.y+halfHeight); context.lineTo(screen.x-halfWidth,screen.y); context.closePath();
           context.fillStyle=tile[2] === 2 ? '#183543' : '#12303a'; context.fill(); context.strokeStyle=tile[2] === 2 ? '#285160' : '#1c4651'; context.lineWidth=.7; context.stroke();
         }
