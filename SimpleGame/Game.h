@@ -416,6 +416,7 @@ class Game
 		float hitHalfHeight;
 	};
 	std::vector<VoidPortal> m_VoidPortals;
+	size_t m_NextVoidPortal = 0;
 	std::vector<NeutralNpc> m_NeutralNpcs;
 	std::vector<LevelSurvivor> m_TutorialSurvivors;
 	std::vector<Projectile> m_Projectiles;
@@ -437,6 +438,7 @@ class Game
 	std::vector<MapVisualTile> m_FirstLevelFloorVisuals;
 	std::vector<WorldPoint> m_FirstLevelWallVisuals;
 	std::vector<StoryDocument> m_StoryDocuments;
+	static constexpr int ErebusRecordCount = 7;
 	std::vector<LevelSurvivor> m_LevelSurvivors;
 	struct ErebusReinforcementSite
 	{

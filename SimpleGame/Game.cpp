@@ -1189,9 +1189,15 @@ void Game::InteractWithErebus()
 		const wchar_t* records[] = {
 			L"현장 기록: 군은 공허종 영역으로 정찰대를 먼저 보냈다.",
 			L"피난 기록: 시민들은 첫 교전이 우리 항로 밖에서 시작됐다고 증언했다.",
-			L"통신 기록: 사건의 원본 자료는 아스테리온으로 이송됐다."};
+			L"통신 기록: 사건의 원본 자료는 아스테리온으로 이송됐다.",
+			L"의무 기록: 첫 환자들은 공허종이 나타나기 전에 아군의 봉쇄선에서 다쳤다.",
+			L"경비 일지: 외곽 녹지에서 공허종들이 모였다. 수가 늘자 도시 쪽으로 움직였다.",
+			L"수송 명세: 정찰대의 귀환 화물에는 출처를 지운 공허종 표본이 실려 있었다.",
+			L"관제 기록: 철수 신호로 알려진 전파에는 정찰대에 대한 진입 허가가 담겨 있었다."};
+		static_assert(sizeof(records) / sizeof(records[0]) == ErebusRecordCount,
+			"Every Erebus record needs text");
 		document.read = true;
-		SetDialogue(records[document.documentId], document.position, 5.0f);
+		SetDialogue(records[document.documentId], document.position, 8.0f);
 		return;
 	}
 	if (AllStoryDocumentsRead() && IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
@@ -1248,8 +1254,11 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 	const auto living = std::count_if(m_Enemies.begin(), m_Enemies.end(),
 		[](const Enemy& enemy) { return enemy.health > 0; });
 	int available = 48 - static_cast<int>(living);
-	for (VoidPortal& portal : m_VoidPortals)
+	const size_t firstPortal = m_NextVoidPortal;
+	for (size_t offset = 0; offset < m_VoidPortals.size(); ++offset)
 	{
+		const size_t index = (firstPortal + offset) % m_VoidPortals.size();
+		VoidPortal& portal = m_VoidPortals[index];
 		if (portal.health <= 0)
 		{
 			if (m_Mode != FirstLevel)
@@ -1287,6 +1296,7 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 				m_Enemies.push_back({spawn, m_Mode == FirstLevel ? 3 : 2, true,
 					0.0f, spawn, angle});
 				--available;
+				m_NextVoidPortal = (index + 1) % m_VoidPortals.size();
 			}
 		}
 	}
@@ -2860,7 +2870,7 @@ bool Game::AllEnemiesDefeated() const
 
 bool Game::AllStoryDocumentsRead() const
 {
-	if (m_StoryDocuments.empty())
+	if (m_StoryDocuments.size() != ErebusRecordCount)
 		return false;
 	for (size_t documentIndex = 0; documentIndex < m_StoryDocuments.size(); ++documentIndex)
 		if (!m_StoryDocuments[documentIndex].read)

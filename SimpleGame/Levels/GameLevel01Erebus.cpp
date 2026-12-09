@@ -154,6 +154,7 @@ void Game::GenerateFirstLevel()
 	m_LevelSurvivors.clear();
 	m_Enemies.clear();
 	m_VoidPortals.clear();
+	m_NextVoidPortal = 0;
 	m_StoryDocuments.clear();
 	m_ErebusReinforcementSites.clear();
 	m_ErebusReinforcementTimer = ErebusReinforcementInterval;
@@ -287,13 +288,23 @@ void Game::GenerateFirstLevel()
 		m_VoidPortals.emplace_back(point, size, size * 8, initialDelay, m_ModelLibrary);
 	};
 	const WorldPoint clusterSites[] = {{-80.0f, -40.0f}, {0.0f, -40.0f},
-		{80.0f, -40.0f}, {-80.0f, 40.0f}, {0.0f, 40.0f}, {80.0f, 40.0f}};
+		{80.0f, -40.0f}, {-80.0f, 40.0f}, {0.0f, 40.0f}, {80.0f, 40.0f},
+		{-280.0f, -120.0f}, {-280.0f, 40.0f}, {-120.0f, -280.0f},
+		{40.0f, -280.0f}, {200.0f, -120.0f}, {200.0f, 40.0f},
+		{-120.0f, 200.0f}, {40.0f, 200.0f}};
+	auto isGrass = [&](WorldPoint point) {
+		const int x = static_cast<int>(std::floor(point.x + 0.5f)) + half;
+		const int y = static_cast<int>(std::floor(point.y + 0.5f)) + half;
+		return x >= 0 && x < m_FirstLevelSize && y >= 0 && y < m_FirstLevelSize &&
+			m_FirstLevelTiles[y * m_FirstLevelSize + x] == 1;
+	};
 	std::uniform_real_distribution<float> clusterAngle(0.0f, 6.2831853f);
 	std::uniform_real_distribution<float> satelliteDistance(5.5f, 8.0f);
 	int clusterIndex = 0;
 	for (const WorldPoint& site : clusterSites)
 	{
 		const int size = 2 + clusterIndex++ % 2;
+		const bool outskirts = isGrass(site);
 		WorldPoint satelliteOffsets[24];
 		for (WorldPoint& offset : satelliteOffsets)
 		{
@@ -302,6 +313,8 @@ void Game::GenerateFirstLevel()
 			offset = {std::cos(angle) * radius, std::sin(angle) * radius};
 		}
 		place(site, 3.0f, [&](WorldPoint center) {
+			if (outskirts && !isGrass(center))
+				return false;
 			for (const VoidPortal& portal : m_VoidPortals)
 				if (portal.size > 1 && Length(center.x - portal.position.x,
 						center.y - portal.position.y) < 24.0f)
@@ -312,7 +325,7 @@ void Game::GenerateFirstLevel()
 			for (const WorldPoint& offset : satelliteOffsets)
 			{
 				const WorldPoint point = {center.x + offset.x, center.y + offset.y};
-				if (!canPlace(point, 1.0f) ||
+				if ((outskirts && !isGrass(point)) || !canPlace(point, 1.0f) ||
 					(found == 1 && Length(point.x - satellites[0].x, point.y - satellites[0].y) < 4.0f))
 					continue;
 				satellites[found++] = point;
@@ -394,7 +407,11 @@ void Game::GenerateFirstLevel()
 	for (const VoidPortal& portal : m_VoidPortals)
 		portalFootprints.push_back(BuildMeshCollision(portal.position.x, portal.position.y,
 			portal.MeshName(), portal.MeshScale(), 0.0f, 3.0f, 3.0f));
-	for (int i = 0; i < 3; ++i)
+	const WorldPoint recordSites[] = {{-38.0f, -15.0f}, {-13.0f, 5.0f}, {12.0f, 25.0f},
+		{-80.0f, -65.0f}, {75.0f, -40.0f}, {-42.0f, 80.0f}, {80.0f, 55.0f}};
+	static_assert(sizeof(recordSites) / sizeof(recordSites[0]) == ErebusRecordCount,
+		"Every Erebus record needs a placement");
+	for (int i = 0; i < ErebusRecordCount; ++i)
 	{
 		auto addRecord = [&](WorldPoint point) {
 			if (std::any_of(portalFootprints.begin(), portalFootprints.end(),
@@ -416,9 +433,9 @@ void Game::GenerateFirstLevel()
 			return true;
 		};
 		const size_t previousCount = m_StoryDocuments.size();
-		place({-38.0f + i * 25.0f, -15.0f + i * 20.0f}, 0.65f, addRecord);
+		place(recordSites[i], 0.65f, addRecord);
 		if (m_StoryDocuments.size() == previousCount)
-			place({-80.0f + i * 80.0f, 160.0f}, 0.65f, addRecord);
+			place({-120.0f + i * 40.0f, 160.0f}, 0.65f, addRecord);
 	}
 	const WorldPoint guardSites[] = {{-47.0f, -52.0f}, {-62.0f, -47.0f},
 		{-20.0f, -41.0f}, {-42.0f, 3.0f}, {5.0f, 37.0f}, {50.0f, -5.0f}};
