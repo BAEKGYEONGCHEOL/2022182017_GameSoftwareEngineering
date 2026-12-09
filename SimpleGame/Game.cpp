@@ -4181,11 +4181,11 @@ void Game::RenderFirstLevel()
 				continue;
 			const int type = m_FirstLevelTiles[(y + half) * m_FirstLevelSize + x + half];
 			const float shade = ((x * x + y * y) % 5) * 0.006f;
-			const float brightness = type == 3 ? RoadBrightness : 1.0f;
+			// Keep the road's warm tint at the same luminance as the city floor.
 			m_Renderer->DrawDiamond(screen.x, screen.y, TileWidth, TileHeight,
-				((type == 3 ? 0.77f : type == 2 ? 0.18f : 0.09f) + shade) * brightness,
-				((type == 3 ? 0.62f : type == 2 ? 0.17f : 0.23f) + shade) * brightness,
-				(type == 3 ? 0.16f : type == 2 ? 0.20f : 0.13f) * brightness, 1.0f);
+				(type == 3 ? 0.217f : type == 2 ? 0.18f : 0.09f) + shade,
+				(type == 3 ? 0.175f : type == 2 ? 0.17f : 0.23f) + shade,
+				type == 3 ? 0.045f : type == 2 ? 0.20f : 0.13f, 1.0f);
 		}
 	}
 	CreateInteriorPropActors(m_LevelInteriorProps);
