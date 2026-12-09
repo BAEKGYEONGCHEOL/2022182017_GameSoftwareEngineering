@@ -447,6 +447,7 @@ class Game
 	int m_ErebusReinforcementsDeployed = 0;
 	int m_ErebusHostileReinforcementsDeployed = 0;
 	int m_ErebusFriendlyKills = 0;
+	float m_ErebusHostilityWarningUntil = 0.0f;
 	int m_ErebusReinforcementRoll = 0;
 	static constexpr int ErebusEngineCount = 12;
 	WorldPoint m_LevelEnginePositions[ErebusEngineCount];

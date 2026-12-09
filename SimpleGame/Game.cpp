@@ -1363,7 +1363,8 @@ public:
 	static void DrawOverlays(Game& game)
 	{
 		auto silhouette = [&game](const WorldPoint& point, const char* mesh, float scale,
-			float rotation, float red, float green, float blue, float baseHeight = 0.0f)
+			float rotation, float red, float green, float blue, float baseHeight = 0.0f,
+			bool buildingsOnly = false)
 		{
 			const auto screen = game.WorldToScreen(point.x, point.y, baseHeight);
 			const float modelHeight = scale * game.m_ModelLibrary.GetGroundedMeshHeight(mesh, 1.0f);
@@ -1373,6 +1374,8 @@ public:
 				return;
 			for (const auto& prop : game.m_VisibleScenery)
 			{
+				if (buildingsOnly && !BuildingRenderer::IsBuilding(prop.meshName))
+					continue;
 				const float dx = point.x - prop.position.x;
 				const float dy = point.y - prop.position.y;
 				const float entry = std::max(-prop.halfWidth - dx, -prop.halfHeight - dy);
@@ -1417,6 +1420,10 @@ public:
 			if (portal.health > 0)
 				silhouette(portal.position, portal.MeshName(),
 					portal.MeshScale(), 0.0f, 0.78f, 0.34f, 1.0f);
+		if (game.m_Mode == FirstLevel)
+			for (const StoryDocument& document : game.m_StoryDocuments)
+				silhouette(document.position, document.read ? "replacement_document_read" :
+					"replacement_document_unread", 25.0f, 0.0f, 1.0f, 0.87f, 0.24f, 0.0f, true);
 		if (game.m_Mode == OnFoot && game.m_CurrentShip == 0)
 		{
 			const char* recordMeshes[] = {"replacement_tutorial_record_0",
@@ -2288,7 +2295,8 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					continue;
 				}
 
-				const bool killedFriendly = m_Mode == FirstLevel && !survivor.confused &&
+				const bool wasHostile = survivor.confused;
+				const bool killedFriendly = m_Mode == FirstLevel && !wasHostile &&
 					projectile.damage >= survivor.health && m_ErebusFriendlyKills < 20;
 				survivor.health -= projectile.damage;
 				survivor.healthBarUntil = m_TotalTime + 3.0f;
@@ -2297,18 +2305,21 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				survivor.confused = survivor.health > 0 &&
 					(survivor.confused || (survivor.armed && !survivor.erebusReinforcement));
 				remove = true;
-				SetMessage(survivor.health > 0 ? L"생존자가 공격받아 공황 상태에 빠졌습니다."
-											  : L"생존자가 사망했습니다. 이 결과는 되돌릴 수 없습니다.",
-					2.2f);
+				if (survivor.health > 0)
+					SetMessage(L"생존자가 공격받아 공황 상태에 빠졌습니다.", 2.2f);
+				else if (wasHostile)
+					SetMessage(L"적대 생존자를 제압했습니다. 어쩔 수 없는 선택이었습니다.", 2.2f);
+				else
+					SetMessage(L"아군을 계속 사살하면 당신에 대한 인식이 변할 것입니다.", 2.2f);
 				if (killedFriendly && ++m_ErebusFriendlyKills == 20)
 				{
+					m_ErebusHostilityWarningUntil = m_TotalTime + 10.0f;
 					for (LevelSurvivor& npc : survivors)
 						if (npc.health > 0.0f)
 						{
 							npc.armed = true;
 							npc.confused = true;
 						}
-					SetMessage(L"에레보스의 모든 생존자가 플레이어를 위협으로 판단했습니다.", 4.0f);
 				}
 			}
 		}
@@ -2325,7 +2336,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				npc.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				npc.dead = npc.health <= 0.0f;
 				remove = true;
-				SetMessage(npc.dead ? L"승무원이 사망했습니다. 이 결과는 되돌릴 수 없습니다."
+				SetMessage(npc.dead ? L"아군을 계속 사살하면 당신에 대한 인식이 변할 것입니다."
 								 : L"승무원이 총격으로 부상했습니다.",
 					2.0f);
 			}
@@ -4696,6 +4707,26 @@ void Game::RenderInterface()
 			0.75f,
 			0.80f,
 			1.0f);
+	if (m_Mode == FirstLevel && m_ErebusHostilityWarningUntil > m_TotalTime)
+	{
+		const float panelWidth = std::min(580.0f, static_cast<float>(width) - 28.0f);
+		const auto lines = WrapTextToWidth(
+			L"당신은 너무 많은 아군을 사살했습니다. 모든 아군이 당신을 적으로 인식할 것입니다.",
+			panelWidth - 36.0f);
+		constexpr float lineHeight = 26.0f;
+		const float textHeight = static_cast<float>(lines.size()) * lineHeight;
+		const float panelHeight = textHeight + 28.0f;
+		m_Renderer->DrawRect(0.0f, 0.0f, panelWidth, panelHeight, 0.22f, 0.015f, 0.025f, 0.76f);
+		m_Renderer->DrawRect(0.0f, panelHeight * 0.5f - 2.0f, panelWidth, 4.0f,
+			1.0f, 0.045f, 0.075f, 0.90f);
+		float y = textHeight * 0.5f - lineHeight + 5.0f;
+		for (const std::wstring& line : lines)
+		{
+			m_Renderer->DrawString(-EstimatedTextWidth(line) * 0.5f, y, line,
+				1.0f, 0.10f, 0.15f, 0.96f);
+			y -= lineHeight;
+		}
+	}
 	if (m_Paused)
 	{
 		m_Renderer->DrawRect(0.0f, 0.0f, 300.0f, 105.0f, 0.01f, 0.015f, 0.025f, 0.95f);

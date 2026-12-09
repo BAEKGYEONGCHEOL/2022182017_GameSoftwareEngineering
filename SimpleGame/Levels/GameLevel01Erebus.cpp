@@ -142,11 +142,11 @@ void Game::UpdateErebusReinforcements(float deltaSeconds)
 void Game::GenerateFirstLevel()
 {
 	m_LevelVoidGatheringRules = {4, 12.0f, 4.0f};
-	// Keep tile and block sizes while reducing the former 1440² area by about half.
-	m_FirstLevelSize = 1024;
+	// Halve each axis of the original 1440-tile map without rescaling props.
+	m_FirstLevelSize = 720;
 	const int half = m_FirstLevelSize / 2;
 	constexpr int DistrictMin = -240;
-	constexpr int DistrictMax = 320;
+	constexpr int DistrictMax = 160;
 	m_FirstLevelTiles.resize(m_FirstLevelSize * m_FirstLevelSize);
 	m_FirstLevelFloorVisuals.clear();
 	m_FirstLevelWallVisuals.clear();
@@ -160,6 +160,7 @@ void Game::GenerateFirstLevel()
 	m_ErebusReinforcementsDeployed = 0;
 	m_ErebusHostileReinforcementsDeployed = 0;
 	m_ErebusFriendlyKills = 0;
+	m_ErebusHostilityWarningUntil = 0.0f;
 	m_ErebusReinforcementRoll = 0;
 	m_Projectiles.clear();
 	m_ExperienceOrbs.clear();
@@ -389,12 +390,36 @@ void Game::GenerateFirstLevel()
 		addSurvivor(point, SurvivorFrozen, false, 0.0f);
 		return true;
 	});
+	std::vector<Obstacle> portalFootprints;
+	for (const VoidPortal& portal : m_VoidPortals)
+		portalFootprints.push_back(BuildMeshCollision(portal.position.x, portal.position.y,
+			portal.MeshName(), portal.MeshScale(), 0.0f, 3.0f, 3.0f));
 	for (int i = 0; i < 3; ++i)
-		place({-38.0f + i * 25.0f, -15.0f + i * 20.0f}, 0.65f,
-			[&](WorldPoint point) {
-				m_StoryDocuments.push_back({point, i, false});
-				return true;
-			});
+	{
+		auto addRecord = [&](WorldPoint point) {
+			if (std::any_of(portalFootprints.begin(), portalFootprints.end(),
+					[&](const Obstacle& portal) { return OverlapsObstacle(point.x, point.y, 2.0f, portal); }))
+				return false;
+			// Trace toward the camera along the ground-plane viewing direction.
+			for (const Obstacle& building : buildingFootprints)
+			{
+				const float dx = building.x - point.x;
+				const float dy = building.y - point.y;
+				const float entry = std::max(dx - building.halfWidth - 0.65f,
+					dy - building.halfHeight - 0.65f);
+				const float exit = std::min(dx + building.halfWidth + 0.65f,
+					dy + building.halfHeight + 0.65f);
+				if (entry <= exit && exit > 0.0f && entry < 16.0f)
+					return false;
+			}
+			m_StoryDocuments.push_back({point, i, false});
+			return true;
+		};
+		const size_t previousCount = m_StoryDocuments.size();
+		place({-38.0f + i * 25.0f, -15.0f + i * 20.0f}, 0.65f, addRecord);
+		if (m_StoryDocuments.size() == previousCount)
+			place({-80.0f + i * 80.0f, 160.0f}, 0.65f, addRecord);
+	}
 	const WorldPoint guardSites[] = {{-47.0f, -52.0f}, {-62.0f, -47.0f},
 		{-20.0f, -41.0f}, {-42.0f, 3.0f}, {5.0f, 37.0f}, {50.0f, -5.0f}};
 	for (const WorldPoint& site : guardSites)
