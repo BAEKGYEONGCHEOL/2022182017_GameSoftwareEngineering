@@ -197,25 +197,57 @@ void Game::GenerateFirstLevel()
 					return;
 				}
 	};
-	const WorldPoint portalSites[] = {{-35.0f, -30.0f}, {1.0f, -40.0f},
-		{25.0f, 3.0f}, {-20.0f, 36.0f}, {32.0f, 43.0f}, {-82.0f, 15.0f},
-		{-45.0f, 1.0f}, {43.0f, -2.0f}, {1.0f, 59.0f},
-		{-79.0f, -43.0f}, {78.0f, 22.0f}, {22.0f, -81.0f},
-		{-121.0f, -80.0f}, {-80.0f, -118.0f}, {-41.0f, -80.0f},
-		{0.0f, -116.0f}, {61.0f, -80.0f}, {80.0f, -45.0f},
-		{117.0f, 0.0f}, {80.0f, 41.0f}, {59.0f, 80.0f},
-		{0.0f, 118.0f}, {-57.0f, 80.0f}, {-120.0f, 0.0f}};
-	int portalIndex = 0;
-	for (const WorldPoint& site : portalSites)
+	auto addPortal = [&](WorldPoint point, int size)
 	{
-		const int size = portalIndex % 3 + 1;
-		const float initialDelay = 12.0f - size + portalIndex % 12;
-		place(site, 3.0f, [&](WorldPoint point) {
-			m_VoidPortals.emplace_back(point, size, size * 8, initialDelay, m_ModelLibrary);
+		const float initialDelay = 12.0f - size + m_VoidPortals.size() % 12;
+		m_VoidPortals.emplace_back(point, size, size * 8, initialDelay, m_ModelLibrary);
+	};
+	const WorldPoint clusterSites[] = {{-80.0f, -40.0f}, {0.0f, -40.0f},
+		{80.0f, -40.0f}, {-80.0f, 40.0f}, {0.0f, 40.0f}, {80.0f, 40.0f}};
+	const WorldPoint satelliteOffsets[] = {{7.0f, 0.0f}, {-7.0f, 0.0f},
+		{0.0f, 7.0f}, {0.0f, -7.0f}};
+	int clusterIndex = 0;
+	for (const WorldPoint& site : clusterSites)
+	{
+		const int size = 2 + clusterIndex++ % 2;
+		place(site, 3.0f, [&](WorldPoint center) {
+			for (const VoidPortal& portal : m_VoidPortals)
+				if (portal.size > 1 && Length(center.x - portal.position.x,
+						center.y - portal.position.y) < 24.0f)
+					return false;
+
+			WorldPoint satellites[2];
+			int found = 0;
+			for (const WorldPoint& offset : satelliteOffsets)
+			{
+				const WorldPoint point = {center.x + offset.x, center.y + offset.y};
+				if (canPlace(point, 1.0f))
+					satellites[found++] = point;
+				if (found == 2)
+					break;
+			}
+			if (found < 2)
+				return false;
+
+			addPortal(center, size);
+			for (const WorldPoint& point : satellites)
+			{
+				addPortal(point, 1);
+				occupied.push_back(point);
+			}
 			return true;
 		});
-		++portalIndex;
 	}
+	const WorldPoint standaloneSites[] = {{-120.0f, 0.0f}, {-40.0f, -80.0f},
+		{40.0f, -80.0f}, {120.0f, 0.0f}, {40.0f, 80.0f}, {-40.0f, 80.0f}};
+	for (const WorldPoint& site : standaloneSites)
+		place(site, 1.0f, [&](WorldPoint point) {
+			for (const VoidPortal& portal : m_VoidPortals)
+				if (Length(point.x - portal.position.x, point.y - portal.position.y) < 14.0f)
+					return false;
+			addPortal(point, 1);
+			return true;
+		});
 
 	int survivorId = 0;
 	auto addSurvivor = [&](WorldPoint point, int pattern, bool hostile, float health)
