@@ -200,14 +200,21 @@ void Game::GenerateFirstLevel()
 	const WorldPoint portalSites[] = {{-35.0f, -30.0f}, {1.0f, -40.0f},
 		{25.0f, 3.0f}, {-20.0f, 36.0f}, {32.0f, 43.0f}, {-82.0f, 15.0f},
 		{-45.0f, 1.0f}, {43.0f, -2.0f}, {1.0f, 59.0f},
-		{-79.0f, -43.0f}, {78.0f, 22.0f}, {22.0f, -81.0f}};
-	for (int i = 0; i < 12; ++i)
+		{-79.0f, -43.0f}, {78.0f, 22.0f}, {22.0f, -81.0f},
+		{-121.0f, -80.0f}, {-80.0f, -118.0f}, {-41.0f, -80.0f},
+		{0.0f, -116.0f}, {61.0f, -80.0f}, {80.0f, -45.0f},
+		{117.0f, 0.0f}, {80.0f, 41.0f}, {59.0f, 80.0f},
+		{0.0f, 118.0f}, {-57.0f, 80.0f}, {-120.0f, 0.0f}};
+	int portalIndex = 0;
+	for (const WorldPoint& site : portalSites)
 	{
-		const int size = i % 3 + 1;
-		place(portalSites[i], 3.0f, [&](WorldPoint point) {
-			m_VoidPortals.emplace_back(point, size, size * 8, 12.0f - size + i, m_ModelLibrary);
+		const int size = portalIndex % 3 + 1;
+		const float initialDelay = 12.0f - size + portalIndex % 12;
+		place(site, 3.0f, [&](WorldPoint point) {
+			m_VoidPortals.emplace_back(point, size, size * 8, initialDelay, m_ModelLibrary);
 			return true;
 		});
+		++portalIndex;
 	}
 
 	int survivorId = 0;
@@ -219,7 +226,11 @@ void Game::GenerateFirstLevel()
 	const WorldPoint squadSites[] = {{-43.0f, -1.0f}, {-1.0f, -22.0f},
 		{1.0f, 23.0f}, {58.0f, 0.0f}, {-80.0f, 38.0f}, {-21.0f, -80.0f},
 		{-62.0f, -80.0f}, {1.0f, -59.0f}, {53.0f, -80.0f},
-		{80.0f, 59.0f}, {40.0f, 80.0f}, {-36.0f, 80.0f}};
+		{80.0f, 59.0f}, {40.0f, 80.0f}, {-36.0f, 80.0f},
+		{-119.0f, -1.0f}, {-80.0f, -99.0f}, {-58.0f, -160.0f},
+		{-20.0f, -160.0f}, {23.0f, -160.0f}, {80.0f, -98.0f},
+		{98.0f, -80.0f}, {139.0f, 0.0f}, {140.0f, 80.0f},
+		{80.0f, 100.0f}, {20.0f, 80.0f}, {-80.0f, 99.0f}};
 	for (const WorldPoint& site : squadSites)
 	{
 		place(site, 0.8f, [&](WorldPoint leader) {
@@ -240,9 +251,9 @@ void Game::GenerateFirstLevel()
 		});
 	}
 	AssignSurvivorSquads(m_LevelSurvivors);
-	for (int i = 0; i < 32; ++i)
+	for (int i = 0; i < 64; ++i)
 	{
-		place({-57.0f + (i % 8) * 19.0f, -48.0f + (i / 8) * 24.0f}, 0.8f,
+		place({-57.0f + (i % 8) * 19.0f, -144.0f + (i / 8) * 24.0f}, 0.8f,
 			[&](WorldPoint point) {
 				addSurvivor(point, i % 8, false, 3.0f);
 				return true;
