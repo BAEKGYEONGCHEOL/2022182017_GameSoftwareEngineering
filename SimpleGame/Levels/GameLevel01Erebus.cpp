@@ -85,7 +85,7 @@ void Game::UpdateErebusReinforcements(float deltaSeconds)
 {
 	constexpr int DeploymentLimit = 24;
 	constexpr int ActiveLimit = 12;
-	if (m_ErebusReinforcementsDeployed >= DeploymentLimit || m_ErebusReinforcementSites.empty())
+	if (m_ErebusReinforcementSites.empty())
 		return;
 	m_ErebusReinforcementTimer -= deltaSeconds;
 	if (m_ErebusReinforcementTimer > 0.0f)
@@ -96,10 +96,17 @@ void Game::UpdateErebusReinforcements(float deltaSeconds)
 	if (active >= ActiveLimit)
 		return;
 
+	std::mt19937 random(m_LevelSeed + static_cast<unsigned int>(m_ErebusReinforcementRoll++));
+	const bool hostile = std::uniform_int_distribution<int>(1, 20)(random) <= m_ErebusFriendlyKills;
+	if (!hostile && m_ErebusReinforcementsDeployed >= DeploymentLimit)
+	{
+		m_ErebusReinforcementTimer = 15.0f;
+		return;
+	}
 	for (size_t index = 0; index < m_ErebusReinforcementSites.size(); ++index)
 	{
 		const WorldPoint point = m_ErebusReinforcementSites[
-			(index + m_ErebusReinforcementsDeployed) % m_ErebusReinforcementSites.size()];
+			(index + m_ErebusReinforcementRoll) % m_ErebusReinforcementSites.size()];
 		auto overlaps = [&](const auto& actor) {
 			return actor.health > 0 && Length(point.x - actor.position.x, point.y - actor.position.y) < 1.0f;
 		};
@@ -109,9 +116,10 @@ void Game::UpdateErebusReinforcements(float deltaSeconds)
 			continue;
 		const int id = static_cast<int>(m_LevelSurvivors.size());
 		m_LevelSurvivors.push_back({point, id, false, SurvivorGuard, 3.0f, 0.0f,
-			0.0f, 0.0f, point, true, false, {1.0f, 0.0f}, -1});
+			0.0f, 0.0f, point, true, hostile, {1.0f, 0.0f}, -1});
 		m_LevelSurvivors.back().erebusReinforcement = true;
-		++m_ErebusReinforcementsDeployed;
+		if (!hostile)
+			++m_ErebusReinforcementsDeployed;
 		m_ErebusReinforcementTimer = 15.0f;
 		return;
 	}
@@ -134,6 +142,8 @@ void Game::GenerateFirstLevel()
 	m_ErebusReinforcementSites.clear();
 	m_ErebusReinforcementTimer = 15.0f;
 	m_ErebusReinforcementsDeployed = 0;
+	m_ErebusFriendlyKills = 0;
+	m_ErebusReinforcementRoll = 0;
 	m_Projectiles.clear();
 	m_ExperienceOrbs.clear();
 	m_Player = {-52.0f, -57.0f};

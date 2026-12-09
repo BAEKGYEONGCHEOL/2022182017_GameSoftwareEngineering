@@ -429,6 +429,8 @@ class Game
 	std::vector<WorldPoint> m_ErebusReinforcementSites;
 	float m_ErebusReinforcementTimer = 15.0f;
 	int m_ErebusReinforcementsDeployed = 0;
+	int m_ErebusFriendlyKills = 0;
+	int m_ErebusReinforcementRoll = 0;
 	static constexpr int ErebusEngineCount = 12;
 	WorldPoint m_LevelEnginePositions[ErebusEngineCount];
 	bool m_LevelEngineActive[ErebusEngineCount];

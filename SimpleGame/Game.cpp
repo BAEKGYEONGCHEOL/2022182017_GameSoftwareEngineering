@@ -1772,7 +1772,8 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 				survivor.healthBarUntil = game.m_TotalTime + 3.0f;
 				survivor.hitFlashUntil = game.m_TotalTime + HitFlashDuration;
 				survivor.fear = 1.0f;
-				survivor.confused = survivor.armed && !survivor.erebusReinforcement && survivor.health > 0;
+				survivor.confused = survivor.health > 0 &&
+					(survivor.confused || (survivor.armed && !survivor.erebusReinforcement));
 				game.SetMessage(survivor.health > 0 ? L"공허종이 생존자를 공격했습니다."
 										  : L"공허종의 공격으로 생존자가 사망했습니다.",
 					1.6f);
@@ -1987,7 +1988,7 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 		WorldPoint target = nearestEnemy;
 		float targetDistance = nearestEnemyDistance;
 		size_t targetSurvivorIndex = survivors.size();
-		if (survivor.erebusReinforcement)
+		if (survivor.erebusReinforcement && !survivor.confused)
 		{
 			auto consider = [&](WorldPoint point)
 			{
@@ -2099,6 +2100,18 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 		}
 
 		const float firingRange = survivor.erebusReinforcement ? 8.5f : 10.0f;
+		if (game.m_Mode == FirstLevel && game.m_ErebusFriendlyKills >= 20 &&
+			survivor.confused && game.m_PlayerHealth > 0.0f)
+		{
+			const float playerDistance = Length(game.m_Player.x - survivor.position.x,
+				game.m_Player.y - survivor.position.y);
+			if (playerDistance <= firingRange)
+			{
+				target = game.m_Player;
+				targetDistance = playerDistance;
+				targetSurvivorIndex = survivors.size();
+			}
+		}
 		if (targetDistance < 0.45f || targetDistance > firingRange)
 			continue;
 		if (targetSurvivorIndex < survivors.size())
@@ -2277,15 +2290,28 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					continue;
 				}
 
+				const bool killedFriendly = m_Mode == FirstLevel && !survivor.confused &&
+					projectile.damage >= survivor.health && m_ErebusFriendlyKills < 20;
 				survivor.health -= projectile.damage;
 				survivor.healthBarUntil = m_TotalTime + 3.0f;
 				survivor.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				survivor.fear = 1.0f;
-				survivor.confused = survivor.armed && !survivor.erebusReinforcement && survivor.health > 0;
+				survivor.confused = survivor.health > 0 &&
+					(survivor.confused || (survivor.armed && !survivor.erebusReinforcement));
 				remove = true;
 				SetMessage(survivor.health > 0 ? L"생존자가 공격받아 공황 상태에 빠졌습니다."
 											  : L"생존자가 사망했습니다. 이 결과는 되돌릴 수 없습니다.",
 					2.2f);
+				if (killedFriendly && ++m_ErebusFriendlyKills == 20)
+				{
+					for (LevelSurvivor& npc : survivors)
+						if (npc.health > 0.0f)
+						{
+							npc.armed = true;
+							npc.confused = true;
+						}
+					SetMessage(L"에레보스의 모든 생존자가 플레이어를 위협으로 판단했습니다.", 4.0f);
+				}
 			}
 		}
 		if (m_Mode == OnFoot && projectile.ownerType == ProjectileOwnerPlayer && !remove)
@@ -2362,7 +2388,8 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					static_cast<size_t>(projectile.ownerId) < survivors.size() &&
 					survivors[projectile.ownerId].confused)
 					survivor.FleeFrom(survivors[projectile.ownerId].position, m_TotalTime);
-				survivor.confused = survivor.armed && !survivor.erebusReinforcement && survivor.health > 0;
+				survivor.confused = survivor.health > 0 &&
+					(survivor.confused || (survivor.armed && !survivor.erebusReinforcement));
 				remove = true;
 				SetMessage(L"피아식별 실패로 생존자 사이에 총격이 발생했습니다.", 2.0f);
 			}
@@ -4719,19 +4746,11 @@ void Game::RenderGroundDirectionArrows()
 	};
 
 	const bool erebus = m_Mode == FirstLevel;
-	const auto& survivors = erebus ? m_LevelSurvivors : m_TutorialSurvivors;
-	NearestTarget hostile;
-	NearestTarget voidEnemy;
-	NearestTarget emergence;
-	for (const LevelSurvivor& npc : survivors)
-		if (npc.confused && npc.health > 0.0f)
-			consider(hostile, npc.position);
-	for (const Enemy& enemy : m_Enemies)
-		if (enemy.active && enemy.health > 0)
-			consider(voidEnemy, enemy.position);
-	for (const VoidPortal& portal : m_VoidPortals)
-		if (portal.health > 0)
-			consider(emergence, portal.position);
+	NearestTarget record;
+	if (erebus)
+		for (const StoryDocument& document : m_StoryDocuments)
+			if (!document.read)
+				consider(record, document.position);
 
 	const ScreenPoint origin = WorldToScreen(m_Player.x, m_Player.y);
 	auto drawArrow = [this, &origin](const WorldPoint* target, float radius,
@@ -4756,10 +4775,7 @@ void Game::RenderGroundDirectionArrows()
 		m_Renderer->DrawQuad(tip, left, right, right, red, green, blue, 0.96f);
 	};
 
-	// Separate the ranges so arrows remain distinguishable along the same heading.
-	drawArrow(hostile.position, 54.0f, 1.0f, 0.22f, 0.22f);
-	drawArrow(voidEnemy.position, 76.0f, 0.85f, 0.67f, 1.0f);
-	drawArrow(emergence.position, 98.0f, 0.52f, 0.18f, 0.76f);
+	drawArrow(record.position, 76.0f, 1.0f, 0.84f, 0.15f);
 	const WorldPoint& landing = erebus ? FirstLevelPersonalShipDockPosition :
 		TutorialPersonalShipDockPosition;
 	drawArrow(&landing, 120.0f, 0.22f, 0.92f, 1.0f);
