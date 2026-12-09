@@ -100,12 +100,13 @@ def build(index, dead):
                 end = start.lerp(end,.53)
             tube(wood,[start,start.lerp(end,.56),end],[thickness*.36,.025,.005],
                  5,random.Random(600+j*8+k),dead)
-            if not dead:
-                scale = (.67,.51,.60,.44,.41)[index]*leaf_rng.uniform(.94,1.06)
-                z_scale = (.58,1.20,.96,.72,1.68)[index]
-                foliage(leaves,end,(scale,scale*.88,scale*z_scale),leaf_rng)
-                if index in (0,2,4):
-                    foliage(leaves,start.lerp(end,.57),(scale*.84,scale*.76,scale*z_scale),leaf_rng)
+        if not dead:
+            # One rounded cluster covers the branch tips as a group.
+            center = elbow.lerp(tip, .87)
+            center.z += h * (-.13 if index == 4 else .07)
+            radius = (.99, .68, .91, .68, .63)[index]
+            height_ratio = (.54, 1.24, .93, .69, 1.65)[index]
+            foliage(leaves, center, (radius, radius*.90, radius*height_ratio), leaf_rng)
     if dead:
         # Broken bark strips expose darker timber near the lower trunk.
         for j in range(5):

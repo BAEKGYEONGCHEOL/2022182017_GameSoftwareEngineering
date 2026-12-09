@@ -4322,7 +4322,10 @@ void Game::RenderInterface()
 			1.0f);
 	}
 	if (m_Mode == OnFoot || m_Mode == FirstLevel)
+	{
 		RenderGameplayMinimap();
+		RenderGroundDirectionArrows();
+	}
 	else if (m_Mode == ShipControl || m_Mode == Transition)
 		RenderSpaceMinimap();
 
@@ -4667,6 +4670,75 @@ void Game::RenderSpaceMinimap()
 	}
 	const ScreenPoint player = project(m_ShipPosition);
 	m_Renderer->DrawDiamond(player.x, player.y, 10.0f, 7.0f, 0.22f, 0.92f, 1.0f, 1.0f);
+}
+
+void Game::RenderGroundDirectionArrows()
+{
+	if (m_PlayerHealth <= 0.0f)
+		return;
+
+	struct NearestTarget
+	{
+		const WorldPoint* position = nullptr;
+		float distanceSquared = 0.0f;
+	};
+	auto consider = [this](NearestTarget& nearest, const WorldPoint& point)
+	{
+		const float dx = point.x - m_Player.x;
+		const float dy = point.y - m_Player.y;
+		const float distanceSquared = dx * dx + dy * dy;
+		if (!nearest.position || distanceSquared < nearest.distanceSquared)
+		{
+			nearest.position = &point;
+			nearest.distanceSquared = distanceSquared;
+		}
+	};
+
+	const bool erebus = m_Mode == FirstLevel;
+	const auto& survivors = erebus ? m_LevelSurvivors : m_TutorialSurvivors;
+	NearestTarget hostile;
+	NearestTarget voidEnemy;
+	NearestTarget emergence;
+	for (const LevelSurvivor& npc : survivors)
+		if (npc.confused && npc.health > 0.0f)
+			consider(hostile, npc.position);
+	for (const Enemy& enemy : m_Enemies)
+		if (enemy.active && enemy.health > 0)
+			consider(voidEnemy, enemy.position);
+	for (const VoidPortal& portal : m_VoidPortals)
+		if (portal.health > 0)
+			consider(emergence, portal.position);
+
+	const ScreenPoint origin = WorldToScreen(m_Player.x, m_Player.y);
+	auto drawArrow = [this, &origin](const WorldPoint* target, float radius,
+		float red, float green, float blue)
+	{
+		if (!target)
+			return;
+		const ScreenPoint screen = WorldToScreen(target->x, target->y);
+		const float dx = screen.x - origin.x;
+		const float dy = screen.y - origin.y;
+		const float length = Length(dx, dy);
+		if (length < 1.0f)
+			return;
+		const float x = dx / length;
+		const float y = dy / length;
+		const ScreenPoint tip = {origin.x + x * (radius + 10.0f),
+			origin.y + y * (radius + 10.0f)};
+		const ScreenPoint left = {origin.x + x * (radius - 7.0f) - y * 6.0f,
+			origin.y + y * (radius - 7.0f) + x * 6.0f};
+		const ScreenPoint right = {origin.x + x * (radius - 7.0f) + y * 6.0f,
+			origin.y + y * (radius - 7.0f) - x * 6.0f};
+		m_Renderer->DrawQuad(tip, left, right, right, red, green, blue, 0.96f);
+	};
+
+	// Separate the ranges so arrows remain distinguishable along the same heading.
+	drawArrow(hostile.position, 54.0f, 1.0f, 0.22f, 0.22f);
+	drawArrow(voidEnemy.position, 76.0f, 0.85f, 0.67f, 1.0f);
+	drawArrow(emergence.position, 98.0f, 0.52f, 0.18f, 0.76f);
+	const WorldPoint& landing = erebus ? FirstLevelPersonalShipDockPosition :
+		TutorialPersonalShipDockPosition;
+	drawArrow(&landing, 120.0f, 0.22f, 0.92f, 1.0f);
 }
 
 void Game::RenderGameplayMinimap()
