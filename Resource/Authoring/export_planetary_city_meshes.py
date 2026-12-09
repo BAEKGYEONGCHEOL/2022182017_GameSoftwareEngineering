@@ -5,6 +5,40 @@ from pathlib import Path
 import bpy
 
 
+def append_triangles(lines, mesh, matrix):
+    mesh.calc_loop_triangles()
+    for triangle in mesh.loop_triangles:
+        material = mesh.materials[triangle.material_index]
+        color = material.diffuse_color[:3]
+        points = [matrix @ mesh.vertices[i].co for i in triangle.vertices]
+        values = " ".join(f"{value:.5f}" for point in points for value in point)
+        rgb = " ".join(f"{value:.4f}" for value in color)
+        lines.append(f"tri {values} {rgb}")
+
+
+def append_tree_triangles(lines, source):
+    copy = source.copy()
+    bpy.context.scene.collection.objects.link(copy)
+    try:
+        # Keep the authored mesh intact and limit the streamed runtime geometry.
+        source.data.calc_loop_triangles()
+        triangle_count = len(source.data.loop_triangles)
+        budget = 850 if source.name.endswith("_Foliage") else 550
+        if triangle_count <= budget:
+            append_triangles(lines, source.data, source.matrix_world)
+            return
+        modifier = copy.modifiers.new("Runtime triangle budget", "DECIMATE")
+        modifier.ratio = budget / triangle_count
+        evaluated = copy.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = evaluated.to_mesh()
+        try:
+            append_triangles(lines, mesh, source.matrix_world)
+        finally:
+            evaluated.to_mesh_clear()
+    finally:
+        bpy.data.objects.remove(copy, do_unlink=True)
+
+
 def main():
     root = Path(__file__).resolve().parents[2]
     destination = root / "SimpleGame" / "Data" / "PlanetaryCityMeshes.txt"
@@ -30,15 +64,10 @@ def main():
         for source in sorted(collection.objects, key=lambda item: item.name):
             if source.type != "MESH":
                 continue
-            mesh = source.data
-            mesh.calc_loop_triangles()
-            for triangle in mesh.loop_triangles:
-                material = mesh.materials[triangle.material_index]
-                color = material.diffuse_color[:3]
-                points = [source.matrix_world @ mesh.vertices[i].co for i in triangle.vertices]
-                values = " ".join(f"{value:.5f}" for point in points for value in point)
-                rgb = " ".join(f"{value:.4f}" for value in color)
-                lines.append(f"tri {values} {rgb}")
+            if collection.name.startswith("TREE_"):
+                append_tree_triangles(lines, source)
+            else:
+                append_triangles(lines, source.data, source.matrix_world)
     destination.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Exported {len(collections)} assets to {destination}")
 
