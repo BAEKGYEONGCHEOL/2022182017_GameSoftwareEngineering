@@ -128,6 +128,7 @@ void Game::UpdateErebusReinforcements(float deltaSeconds)
 
 void Game::GenerateFirstLevel()
 {
+	m_LevelVoidGatheringRules = {4, 12.0f, 4.0f};
 	// 1440² is just over twice the area of the former 1016² grid.
 	m_FirstLevelSize = 1440;
 	const int half = m_FirstLevelSize / 2;
@@ -190,7 +191,7 @@ void Game::GenerateFirstLevel()
 	std::bernoulli_distribution plantTree(0.40);
 	std::uniform_real_distribution<float> treeOffset(-1.5f, 1.5f);
 	std::vector<Obstacle> buildingFootprints;
-	CacheFirstLevelBuildingCollisions();
+	CacheBuildingCollisions(m_LevelInteriorProps);
 	for (const auto& building : m_LevelInteriorProps)
 		buildingFootprints.push_back(building.collision);
 	for (int y = -half + 2; y < half; y += 4)

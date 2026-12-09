@@ -455,6 +455,22 @@ float Length(float x, float y)
 	return std::sqrt(x * x + y * y);
 }
 
+bool HasNearbyLivingVoidCount(const std::vector<Enemy>& enemies, WorldPoint center,
+	float radius, int requiredCount)
+{
+	const float radiusSquared = radius * radius;
+	int count = 0;
+	for (const Enemy& enemy : enemies)
+	{
+		const float dx = enemy.position.x - center.x;
+		const float dy = enemy.position.y - center.y;
+		if (enemy.active && enemy.health > 0 && dx * dx + dy * dy <= radiusSquared &&
+			++count == requiredCount)
+			return true;
+	}
+	return false;
+}
+
 float DistanceToSegment(
 	const WorldPoint& point, const WorldPoint& segmentStart, const WorldPoint& segmentEnd)
 {
@@ -666,6 +682,7 @@ Game::~Game()
 void Game::Reset()
 {
 	m_Mode = OnFoot;
+	m_LevelVoidGatheringRules = {};
 	m_Quest = FindCore;
 	m_Paused = false;
 	m_CoreRecovered = false;
@@ -722,6 +739,7 @@ void Game::Reset()
 	m_LevelSurvivors.clear();
 	if (!m_ModelLibrary.IsLoaded() && m_ModelLibrary.Load())
 		PrecacheGameplayMeshes();
+	CacheNoctisBuildingCollisions();
 	m_ShipPosition = {0.0f, 0.0f};
 	m_PreviousShipPosition = m_ShipPosition;
 	m_ShipVelocity = {0.0f, 0.0f};
@@ -1102,6 +1120,7 @@ void Game::Update(float deltaSeconds)
 				else if (m_CurrentShip == 0 && m_Quest == ReturnToNoctis)
 				{
 					m_Mode = OnFoot;
+					m_LevelVoidGatheringRules = {};
 					m_Quest = BoardPersonalShipToStation;
 					m_Player = {-23.0f, -28.0f};
 					SetMessage(L"노크티스 착륙장으로 귀환했습니다. 개인 우주선으로 은하계의 중심 폐허 행성 항로를 선택하십시오.", 5.0f);
@@ -1114,6 +1133,7 @@ SetMessage(L"은하계의 중심 폐허 행성에 착륙했습니다. 다음 항
 				else
 				{
 					m_Mode = OnFoot;
+					m_LevelVoidGatheringRules = {};
 					m_Player = {-23.0f, -28.0f};
 					SetMessage(m_CurrentShip == 1 ? L"난민 수송선 에레보스에 도킹했습니다."
 												  : L"연구선 노크티스로 귀환했습니다.",
@@ -1692,31 +1712,21 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 		}
 
 		const float detectionRadius = i % 3 == 0 ? 24.0f : 14.0f;
-		if (game.m_Mode == FirstLevel && !enemy.joinedErebusAssault)
-		{
-			int gathered = 0;
-			for (const Enemy& other : game.m_Enemies)
-			{
-				const float dx = other.position.x - enemy.position.x;
-				const float dy = other.position.y - enemy.position.y;
-				if (other.active && other.health > 0 && dx * dx + dy * dy <= 144.0f &&
-					++gathered == 4)
-				{
-					enemy.joinedErebusAssault = true;
-					break;
-				}
-			}
-		}
-		const bool onErebusPatrol = game.m_Mode == FirstLevel && !enemy.joinedErebusAssault;
-		const bool hasCombatTarget = targetDistance <= (onErebusPatrol ? 4.0f : detectionRadius);
+		const auto& gathering = game.m_LevelVoidGatheringRules;
+		const bool usesGathering = gathering.requiredCount > 0;
+		if (usesGathering && !enemy.joinedAssault)
+			enemy.joinedAssault = HasNearbyLivingVoidCount(game.m_Enemies, enemy.position,
+				gathering.gatheringRadius, gathering.requiredCount);
+		const bool awaitingGathering = usesGathering && !enemy.joinedAssault;
+		const bool hasCombatTarget = targetDistance <=
+			(awaitingGathering ? gathering.patrolDetectionRadius : detectionRadius);
 		if (hasCombatTarget && targetType == 1)
 			survivors[targetIndex].FleeFrom(enemy.position, game.m_TotalTime);
 		float movementSpeed = 1.15f;
 		if (!hasCombatTarget)
 		{
 			enemy.wanderPhase += deltaSeconds * 0.42f;
-			const float wanderRadius = game.m_Mode == FirstLevel && !enemy.joinedErebusAssault
-				? 4.0f : i % 3 == 0 ? 9.0f : 4.0f;
+			const float wanderRadius = !awaitingGathering && i % 3 == 0 ? 9.0f : 4.0f;
 			target = {enemy.homePosition.x + std::cos(enemy.wanderPhase) * wanderRadius,
 				enemy.homePosition.y + std::sin(enemy.wanderPhase * 0.83f) * wanderRadius};
 			movementSpeed = 0.58f;
@@ -2480,12 +2490,27 @@ Obstacle Game::BuildObstacleCollision(const Obstacle& obstacle) const
 		obstacle.halfHeight);
 }
 
-void Game::CacheFirstLevelBuildingCollisions()
+void Game::CacheBuildingCollisions(std::vector<InteriorPropPlacement>& props)
 {
-	for (InteriorPropPlacement& prop : m_LevelInteriorProps)
+	for (InteriorPropPlacement& prop : props)
 		prop.collision = BuildMeshCollision(prop.position.x, prop.position.y, prop.meshName,
 			prop.scale, BuildingRenderer::Yaw(prop.meshName) + prop.rotation,
 			prop.halfWidth, prop.halfHeight);
+}
+
+void Game::CacheNoctisBuildingCollisions()
+{
+	m_NoctisUnpoweredBuildingCollisions.clear();
+	m_NoctisPoweredBuildingCollisions.clear();
+	for (const NoctisBuilding& building : NoctisBuildings)
+	{
+		auto footprint = [&](const char* mesh) {
+			return BuildMeshCollision(building.center.x, building.center.y, mesh,
+				NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
+		};
+		m_NoctisUnpoweredBuildingCollisions.push_back(footprint(building.unpoweredMesh));
+		m_NoctisPoweredBuildingCollisions.push_back(footprint(building.poweredMesh));
+	}
 }
 
 bool Game::IsBlockedByInteriorProps(float x,
@@ -2539,11 +2564,10 @@ bool Game::IsBlockedByInteriorFixture(
 			if (dx * dx + dy * dy < clearance * clearance)
 				return true;
 		}
-		for (const NoctisBuilding& building : NoctisBuildings)
+		const auto& footprints = m_NoctisSystemsOnline ?
+			m_NoctisPoweredBuildingCollisions : m_NoctisUnpoweredBuildingCollisions;
+		for (const Obstacle& footprint : footprints)
 		{
-			const Obstacle footprint = BuildMeshCollision(building.center.x, building.center.y,
-				m_NoctisSystemsOnline ? building.poweredMesh : building.unpoweredMesh,
-				NoctisBuildingScale, 0.0f, building.halfWidth, building.halfHeight);
 			if (OverlapsObstacle(x, y, radius, footprint))
 				return true;
 		}

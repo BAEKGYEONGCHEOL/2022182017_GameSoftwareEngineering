@@ -85,7 +85,7 @@ struct Enemy
 	bool moving;
 	float healthBarUntil = 0.0f;
 	float hitFlashUntil = 0.0f;
-	bool joinedErebusAssault = false;
+	bool joinedAssault = false;
 };
 
 struct Projectile
@@ -273,7 +273,8 @@ class Game
 		float fallbackHalfWidth,
 		float fallbackHalfHeight) const;
 	Obstacle BuildObstacleCollision(const Obstacle& obstacle) const;
-	void CacheFirstLevelBuildingCollisions();
+	void CacheBuildingCollisions(std::vector<InteriorPropPlacement>& props);
+	void CacheNoctisBuildingCollisions();
 	bool IsBlockedByInteriorProps(float x,
 		float y,
 		float radius,
@@ -383,6 +384,15 @@ class Game
 	float m_TotalTime;
 	bool m_PlayerMoving;
 	std::vector<Obstacle> m_Obstacles;
+	std::vector<Obstacle> m_NoctisUnpoweredBuildingCollisions;
+	std::vector<Obstacle> m_NoctisPoweredBuildingCollisions;
+	struct VoidGatheringRules
+	{
+		int requiredCount = 0;
+		float gatheringRadius = 0.0f;
+		float patrolDetectionRadius = 0.0f;
+	};
+	VoidGatheringRules m_LevelVoidGatheringRules;
 	std::vector<InteriorPropPlacement> m_LevelInteriorProps;
 	std::vector<Enemy> m_Enemies;
 	struct VoidPortal
