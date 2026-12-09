@@ -167,6 +167,7 @@ struct InteriorPropPlacement
 	float rotation;
 	float halfWidth;
 	float halfHeight;
+	Obstacle collision = {};
 };
 
 struct NeutralNpc
@@ -272,6 +273,7 @@ class Game
 		float fallbackHalfWidth,
 		float fallbackHalfHeight) const;
 	Obstacle BuildObstacleCollision(const Obstacle& obstacle) const;
+	void CacheFirstLevelBuildingCollisions();
 	bool IsBlockedByInteriorProps(float x,
 		float y,
 		float radius,

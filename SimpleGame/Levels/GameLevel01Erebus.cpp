@@ -190,9 +190,9 @@ void Game::GenerateFirstLevel()
 	std::bernoulli_distribution plantTree(0.40);
 	std::uniform_real_distribution<float> treeOffset(-1.5f, 1.5f);
 	std::vector<Obstacle> buildingFootprints;
+	CacheFirstLevelBuildingCollisions();
 	for (const auto& building : m_LevelInteriorProps)
-		buildingFootprints.push_back(BuildMeshCollision(building.position.x, building.position.y,
-			building.meshName, building.scale, building.rotation, building.halfWidth, building.halfHeight));
+		buildingFootprints.push_back(building.collision);
 	for (int y = -half + 2; y < half; y += 4)
 		for (int x = -half + 2; x < half; x += 4)
 		{

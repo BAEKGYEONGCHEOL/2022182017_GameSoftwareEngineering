@@ -1694,16 +1694,21 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 		const float detectionRadius = i % 3 == 0 ? 24.0f : 14.0f;
 		if (game.m_Mode == FirstLevel && !enemy.joinedErebusAssault)
 		{
-			const auto gathered = std::count_if(game.m_Enemies.begin(), game.m_Enemies.end(),
-				[&](const Enemy& other) {
-					return other.active && other.health > 0 &&
-						Length(other.position.x - enemy.position.x,
-							other.position.y - enemy.position.y) <= 12.0f;
-				});
-			enemy.joinedErebusAssault = gathered >= 4;
+			int gathered = 0;
+			for (const Enemy& other : game.m_Enemies)
+			{
+				const float dx = other.position.x - enemy.position.x;
+				const float dy = other.position.y - enemy.position.y;
+				if (other.active && other.health > 0 && dx * dx + dy * dy <= 144.0f &&
+					++gathered == 4)
+				{
+					enemy.joinedErebusAssault = true;
+					break;
+				}
+			}
 		}
-		const bool hasCombatTarget = (game.m_Mode != FirstLevel || enemy.joinedErebusAssault) &&
-			targetDistance <= detectionRadius;
+		const bool onErebusPatrol = game.m_Mode == FirstLevel && !enemy.joinedErebusAssault;
+		const bool hasCombatTarget = targetDistance <= (onErebusPatrol ? 4.0f : detectionRadius);
 		if (hasCombatTarget && targetType == 1)
 			survivors[targetIndex].FleeFrom(enemy.position, game.m_TotalTime);
 		float movementSpeed = 1.15f;
@@ -2475,6 +2480,14 @@ Obstacle Game::BuildObstacleCollision(const Obstacle& obstacle) const
 		obstacle.halfHeight);
 }
 
+void Game::CacheFirstLevelBuildingCollisions()
+{
+	for (InteriorPropPlacement& prop : m_LevelInteriorProps)
+		prop.collision = BuildMeshCollision(prop.position.x, prop.position.y, prop.meshName,
+			prop.scale, BuildingRenderer::Yaw(prop.meshName) + prop.rotation,
+			prop.halfWidth, prop.halfHeight);
+}
+
 bool Game::IsBlockedByInteriorProps(float x,
 	float y,
 	float radius,
@@ -2494,14 +2507,7 @@ bool Game::IsBlockedByInteriorProps(float x,
 				return true;
 			continue;
 		}
-		const Obstacle collision = BuildMeshCollision(prop.position.x,
-			prop.position.y,
-			prop.meshName,
-			prop.scale,
-			BuildingRenderer::Yaw(prop.meshName) + prop.rotation,
-			prop.halfWidth,
-			prop.halfHeight);
-		if (OverlapsObstacle(x, y, radius, collision))
+		if (OverlapsObstacle(x, y, radius, prop.collision))
 			return true;
 	}
 	return false;
@@ -4379,6 +4385,25 @@ void Game::RenderInterface()
 	}
 	else if (m_Mode == ShipControl || m_Mode == Transition)
 		RenderSpaceMinimap();
+
+	if (m_Mode == FirstLevel)
+	{
+		const float barWidth = 204.0f;
+		const float top = height * 0.5f;
+		const bool overlapsMission = width * 0.5f < missionWidth + 134.0f;
+		const float panelY = top - (overlapsMission ? missionHeight + 44.0f : 40.0f);
+		const int percent = m_ErebusFriendlyKills * 5;
+		const float fill = barWidth * percent / 100.0f;
+		m_Renderer->DrawRect(0.0f, panelY, 228.0f, 48.0f, 0.04f, 0.02f, 0.035f, 0.94f);
+		m_Renderer->DrawString(-102.0f, panelY + 4.0f,
+			L"우호 NPC 사살 " + std::to_wstring(m_ErebusFriendlyKills) + L"/20 (" +
+				std::to_wstring(percent) + L"%)",
+			1.0f, 0.82f, 0.82f, 1.0f);
+		m_Renderer->DrawRect(0.0f, panelY - 13.0f, barWidth, 6.0f, 0.19f, 0.06f, 0.08f, 1.0f);
+		if (fill > 0.0f)
+			m_Renderer->DrawRect((fill - barWidth) * 0.5f, panelY - 13.0f, fill, 6.0f,
+				0.90f, 0.12f, 0.18f, 1.0f);
+	}
 
 	if (m_Mode == OnFoot || m_Mode == FirstLevel)
 	{
