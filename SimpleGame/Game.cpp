@@ -1185,11 +1185,6 @@ void Game::InteractWithErebus()
 	{
 		if (!IsNear(document.position, 1.6f))
 			continue;
-		if (!AreLevelHostilesCleared())
-		{
-			SetMessage(L"출현구와 남은 적을 먼저 제압하십시오.", 2.5f);
-			return;
-		}
 		const wchar_t* records[] = {
 			L"현장 기록: 군은 공허종 영역으로 정찰대를 먼저 보냈다.",
 			L"피난 기록: 시민들은 첫 교전이 우리 항로 밖에서 시작됐다고 증언했다.",
@@ -1251,12 +1246,20 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 {
 	const auto living = std::count_if(m_Enemies.begin(), m_Enemies.end(),
 		[](const Enemy& enemy) { return enemy.health > 0; });
-	if (living >= 48)
-		return;
 	int available = 48 - static_cast<int>(living);
 	for (VoidPortal& portal : m_VoidPortals)
 	{
 		if (portal.health <= 0)
+		{
+			if (m_Mode != FirstLevel)
+				continue;
+			portal.rebuildRemaining -= deltaSeconds;
+			if (portal.rebuildRemaining > 0.0f)
+				continue;
+			portal.health = portal.size * 8;
+			portal.timer = 2.0f;
+		}
+		if (available <= 0)
 			continue;
 		portal.timer -= deltaSeconds;
 		if (portal.timer > 0.0f)
@@ -1689,14 +1692,26 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 		}
 
 		const float detectionRadius = i % 3 == 0 ? 24.0f : 14.0f;
-		const bool hasCombatTarget = targetDistance <= detectionRadius;
+		if (game.m_Mode == FirstLevel && !enemy.joinedErebusAssault)
+		{
+			const auto gathered = std::count_if(game.m_Enemies.begin(), game.m_Enemies.end(),
+				[&](const Enemy& other) {
+					return other.active && other.health > 0 &&
+						Length(other.position.x - enemy.position.x,
+							other.position.y - enemy.position.y) <= 12.0f;
+				});
+			enemy.joinedErebusAssault = gathered >= 4;
+		}
+		const bool hasCombatTarget = (game.m_Mode != FirstLevel || enemy.joinedErebusAssault) &&
+			targetDistance <= detectionRadius;
 		if (hasCombatTarget && targetType == 1)
 			survivors[targetIndex].FleeFrom(enemy.position, game.m_TotalTime);
 		float movementSpeed = 1.15f;
 		if (!hasCombatTarget)
 		{
 			enemy.wanderPhase += deltaSeconds * 0.42f;
-			const float wanderRadius = i % 3 == 0 ? 9.0f : 4.0f;
+			const float wanderRadius = game.m_Mode == FirstLevel && !enemy.joinedErebusAssault
+				? 4.0f : i % 3 == 0 ? 9.0f : 4.0f;
 			target = {enemy.homePosition.x + std::cos(enemy.wanderPhase) * wanderRadius,
 				enemy.homePosition.y + std::sin(enemy.wanderPhase * 0.83f) * wanderRadius};
 			movementSpeed = 0.58f;
@@ -1757,7 +1772,7 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 				survivor.healthBarUntil = game.m_TotalTime + 3.0f;
 				survivor.hitFlashUntil = game.m_TotalTime + HitFlashDuration;
 				survivor.fear = 1.0f;
-				survivor.confused = survivor.armed && survivor.health > 0;
+				survivor.confused = survivor.armed && !survivor.erebusReinforcement && survivor.health > 0;
 				game.SetMessage(survivor.health > 0 ? L"공허종이 생존자를 공격했습니다."
 										  : L"공허종의 공격으로 생존자가 사망했습니다.",
 					1.6f);
@@ -1833,8 +1848,9 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 		if (survivor.health <= 0)
 			continue;
 
-		const bool fleeing = !survivor.confused && survivor.fleeUntil > game.m_TotalTime;
-		if (!fleeing && game.m_Mode == FirstLevel && Length(game.m_Player.x - survivor.position.x,
+		const bool fleeing = !survivor.erebusReinforcement && !survivor.confused &&
+			survivor.fleeUntil > game.m_TotalTime;
+		if (!fleeing && !survivor.erebusReinforcement && game.m_Mode == FirstLevel && Length(game.m_Player.x - survivor.position.x,
 				game.m_Player.y - survivor.position.y) > 36.0f)
 			continue;
 
@@ -1892,7 +1908,8 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 			}
 			else
 			{
-				const float radius = survivor.pattern == SurvivorSearching ? 5.5f : 3.0f;
+				const float radius = survivor.erebusReinforcement ? 15.0f :
+					survivor.pattern == SurvivorSearching ? 5.5f : 3.0f;
 				targetX += std::cos(survivor.actionTimer * 0.24f + survivor.survivorId) * radius;
 				targetY += std::sin(survivor.actionTimer * 0.19f + survivor.survivorId) * radius;
 			}
@@ -1929,7 +1946,8 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 					survivor.position.x = nextX;
 				if (canStep(survivor.position.x, nextY))
 					survivor.position.y = nextY;
-				if (fleeing && survivor.position.x == previous.x && survivor.position.y == previous.y)
+				if ((fleeing || survivor.erebusReinforcement) &&
+					survivor.position.x == previous.x && survivor.position.y == previous.y)
 				{
 					for (float side : {1.0f, -1.0f})
 					{
@@ -1969,6 +1987,24 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 		WorldPoint target = nearestEnemy;
 		float targetDistance = nearestEnemyDistance;
 		size_t targetSurvivorIndex = survivors.size();
+		if (survivor.erebusReinforcement)
+		{
+			auto consider = [&](WorldPoint point)
+			{
+				const float distance = Length(point.x - survivor.position.x, point.y - survivor.position.y);
+				if (distance < targetDistance)
+				{
+					target = point;
+					targetDistance = distance;
+				}
+			};
+			for (const LevelSurvivor& other : survivors)
+				if (other.confused && other.health > 0)
+					consider(other.position);
+			for (const VoidPortal& portal : game.m_VoidPortals)
+				if (portal.health > 0)
+					consider(portal.position);
+		}
 		if (survivor.confused)
 		{
 			WorldPoint nearestSurvivor = game.m_Player;
@@ -2062,7 +2098,8 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 			}
 		}
 
-		if (targetDistance < 0.45f || targetDistance > 10.0f)
+		const float firingRange = survivor.erebusReinforcement ? 8.5f : 10.0f;
+		if (targetDistance < 0.45f || targetDistance > firingRange)
 			continue;
 		if (targetSurvivorIndex < survivors.size())
 			survivors[targetSurvivorIndex].FleeFrom(survivor.position, game.m_TotalTime);
@@ -2191,6 +2228,8 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				closest->health -= projectile.damage;
 				closest->healthBarUntil = m_TotalTime + 3.0f;
 				closest->hitFlashUntil = m_TotalTime + HitFlashDuration;
+				if (closest->health <= 0 && m_Mode == FirstLevel)
+					closest->rebuildRemaining = 60.0f;
 				remove = true;
 				if (closest->health <= 0 && m_Mode == OnFoot &&
 					projectile.ownerType == ProjectileOwnerPlayer)
@@ -2242,7 +2281,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				survivor.healthBarUntil = m_TotalTime + 3.0f;
 				survivor.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				survivor.fear = 1.0f;
-				survivor.confused = survivor.armed && survivor.health > 0;
+				survivor.confused = survivor.armed && !survivor.erebusReinforcement && survivor.health > 0;
 				remove = true;
 				SetMessage(survivor.health > 0 ? L"생존자가 공격받아 공황 상태에 빠졌습니다."
 											  : L"생존자가 사망했습니다. 이 결과는 되돌릴 수 없습니다.",
@@ -2323,7 +2362,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					static_cast<size_t>(projectile.ownerId) < survivors.size() &&
 					survivors[projectile.ownerId].confused)
 					survivor.FleeFrom(survivors[projectile.ownerId].position, m_TotalTime);
-				survivor.confused = survivor.armed && survivor.health > 0;
+				survivor.confused = survivor.armed && !survivor.erebusReinforcement && survivor.health > 0;
 				remove = true;
 				SetMessage(L"피아식별 실패로 생존자 사이에 총격이 발생했습니다.", 2.0f);
 			}
@@ -2798,19 +2837,6 @@ bool Game::AreLevelEnginesActive() const
 	return true;
 }
 
-bool Game::AreLevelHostilesCleared() const
-{
-	if (!AllEnemiesDefeated())
-		return false;
-	for (size_t survivorIndex = 0; survivorIndex < m_LevelSurvivors.size(); ++survivorIndex)
-	{
-		const LevelSurvivor& survivor = m_LevelSurvivors[survivorIndex];
-		if (survivor.confused && survivor.health > 0.0f)
-			return false;
-	}
-	return true;
-}
-
 bool Game::IsInsideSpaceBoundary(const WorldPoint& point) const
 {
 	const float normalized = std::fabs(point.x - SpaceBoundaryCenter.x) / SpaceBoundaryHalfWidth +
@@ -2840,13 +2866,9 @@ std::wstring Game::ObjectiveText() const
 			: L"은하계의 중심 폐허 행성 착륙: 다음 장으로 이어지는 항로를 확보했습니다";
 	if (m_Mode == FirstLevel)
 	{
-		if (m_Quest == BoardPersonalShipToNoctis)
-			return L"에레보스: 착륙장의 개인 우주선으로 복귀하십시오 [E]";
-		if (!AreLevelEnginesActive())
-			return L"에레보스: 보조 엔진을 모두 가동하십시오";
-		if (!AreLevelHostilesCleared())
-			return L"에레보스: 공격하는 생존자와 공허종을 처치하십시오";
-		return L"에레보스: 중앙 시스템 제어 장치에서 함선을 복구하십시오 [E]";
+		if (AllStoryDocumentsRead())
+			return L"에레보스: 개인 우주선에서 아스테리온으로 출항하십시오 [E]";
+		return L"에레보스: 현장 자료를 조사하십시오 [E]";
 	}
 
 	if ((m_Mode == ShipControl || m_Mode == Transition) && m_Quest == ReturnToNoctis)
@@ -2885,16 +2907,11 @@ std::vector<std::wstring> Game::ObjectiveLines() const
 	}
 	if (m_Mode == FirstLevel)
 	{
-		const auto hostile = std::count_if(m_LevelSurvivors.begin(), m_LevelSurvivors.end(),
-			[](const LevelSurvivor& npc) { return npc.confused && npc.health > 0; });
 		const auto read = std::count_if(m_StoryDocuments.begin(), m_StoryDocuments.end(),
 			[](const StoryDocument& document) { return document.read; });
 		return {
-			L"공허종 출현구 파괴 [" + std::to_wstring(destroyed) + L"/" + std::to_wstring(m_VoidPortals.size()) + L"]",
-			L"남은 공허종 처치 [" + std::to_wstring(remaining) + L"]",
-			L"적대 생존자 제압 [" + std::to_wstring(hostile) + L"명 남음]",
 			L"현장 자료 조사 [" + std::to_wstring(read) + L"/" + std::to_wstring(m_StoryDocuments.size()) + L"]",
-			AllStoryDocumentsRead() ? L"개인 우주선에서 아스테리온으로 출항 [E]" : L"적 제압 후 현장 자료 조사 가능"
+			ObjectiveText()
 		};
 	}
 	objectives.push_back(ObjectiveText());
@@ -2946,7 +2963,7 @@ std::string Game::BuildMonitoringJson() const
 		: (m_CoreRecovered ? "secured" : "emergency");
 	const std::string erebusStatus = !erebusGenerated
 		? "unvisited"
-		: (AreLevelHostilesCleared() ? "secured" : (m_CurrentShip == 1 ? "current_contested" : "contested"));
+		: (m_CurrentShip == 1 ? "current_contested" : "contested");
 	const std::string stationStatus = m_CurrentShip == 2 ? "current_reached" : "unvisited";
 
 	std::ostringstream json;
@@ -3210,7 +3227,7 @@ std::wstring Game::InteractionText() const
 	{
 		for (const auto& document : m_StoryDocuments)
 			if (IsNear(document.position, 1.6f))
-				return AreLevelHostilesCleared() ? L"[E] 현장 자료 읽기" : L"현장 자료 · 적 제압 후 조사 가능";
+				return L"[E] 현장 자료 읽기";
 		if (AllStoryDocumentsRead() && IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
 			return L"[E] 아스테리온으로 출항";
 		for (const auto& npc : m_LevelSurvivors)

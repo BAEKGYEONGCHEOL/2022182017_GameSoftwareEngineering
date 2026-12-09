@@ -77,7 +77,45 @@ std::wstring SurvivorDialogue(const LevelSurvivor& survivor)
 } // namespace
 void Game::UpdateFirstLevel(float deltaSeconds)
 {
+	UpdateErebusReinforcements(deltaSeconds);
 	UpdateGroundCharacters(deltaSeconds);
+}
+
+void Game::UpdateErebusReinforcements(float deltaSeconds)
+{
+	constexpr int DeploymentLimit = 24;
+	constexpr int ActiveLimit = 12;
+	if (m_ErebusReinforcementsDeployed >= DeploymentLimit || m_ErebusReinforcementSites.empty())
+		return;
+	m_ErebusReinforcementTimer -= deltaSeconds;
+	if (m_ErebusReinforcementTimer > 0.0f)
+		return;
+
+	const auto active = std::count_if(m_LevelSurvivors.begin(), m_LevelSurvivors.end(),
+		[](const LevelSurvivor& npc) { return npc.erebusReinforcement && npc.health > 0.0f; });
+	if (active >= ActiveLimit)
+		return;
+
+	for (size_t index = 0; index < m_ErebusReinforcementSites.size(); ++index)
+	{
+		const WorldPoint point = m_ErebusReinforcementSites[
+			(index + m_ErebusReinforcementsDeployed) % m_ErebusReinforcementSites.size()];
+		auto overlaps = [&](const auto& actor) {
+			return actor.health > 0 && Length(point.x - actor.position.x, point.y - actor.position.y) < 1.0f;
+		};
+		if (Length(point.x - m_Player.x, point.y - m_Player.y) < 2.0f ||
+			std::any_of(m_LevelSurvivors.begin(), m_LevelSurvivors.end(), overlaps) ||
+			std::any_of(m_Enemies.begin(), m_Enemies.end(), overlaps))
+			continue;
+		const int id = static_cast<int>(m_LevelSurvivors.size());
+		m_LevelSurvivors.push_back({point, id, false, SurvivorGuard, 3.0f, 0.0f,
+			0.0f, 0.0f, point, true, false, {1.0f, 0.0f}, -1});
+		m_LevelSurvivors.back().erebusReinforcement = true;
+		++m_ErebusReinforcementsDeployed;
+		m_ErebusReinforcementTimer = 15.0f;
+		return;
+	}
+	m_ErebusReinforcementTimer = 2.0f;
 }
 
 void Game::GenerateFirstLevel()
@@ -93,6 +131,9 @@ void Game::GenerateFirstLevel()
 	m_Enemies.clear();
 	m_VoidPortals.clear();
 	m_StoryDocuments.clear();
+	m_ErebusReinforcementSites.clear();
+	m_ErebusReinforcementTimer = 15.0f;
+	m_ErebusReinforcementsDeployed = 0;
 	m_Projectiles.clear();
 	m_ExperienceOrbs.clear();
 	m_Player = {-52.0f, -57.0f};
@@ -172,6 +213,20 @@ void Game::GenerateFirstLevel()
 		[](const InteriorPropPlacement& a, const InteriorPropPlacement& b) {
 			return a.position.y < b.position.y;
 		});
+	for (const Obstacle& building : buildingFootprints)
+	{
+		if (std::fabs(building.x) > 150.0f || std::fabs(building.y) > 170.0f)
+			continue;
+		const WorldPoint exits[] = {{building.x + building.halfWidth + 1.0f, building.y},
+			{building.x, building.y + building.halfHeight + 1.0f}};
+		for (const WorldPoint& exit : exits)
+			if (IsFirstLevelAreaWalkable(exit.x, exit.y, 0.5f))
+			{
+				m_ErebusReinforcementSites.push_back(exit);
+				break;
+			}
+	}
+	std::shuffle(m_ErebusReinforcementSites.begin(), m_ErebusReinforcementSites.end(), random);
 	std::vector<WorldPoint> occupied = {m_Player, {-57.0f, -57.0f}};
 	auto canPlace = [&](WorldPoint point, float clearance)
 	{

@@ -85,6 +85,7 @@ struct Enemy
 	bool moving;
 	float healthBarUntil = 0.0f;
 	float hitFlashUntil = 0.0f;
+	bool joinedErebusAssault = false;
 };
 
 struct Projectile
@@ -133,6 +134,7 @@ struct LevelSurvivor
 	float hitFlashUntil = 0.0f;
 	WorldPoint fleeFrom = {};
 	float fleeUntil = 0.0f;
+	bool erebusReinforcement = false;
 
 	void FleeFrom(WorldPoint threat, float now)
 	{
@@ -249,6 +251,7 @@ class Game
 	void UpdateProjectiles(float deltaSeconds);
 	void InteractWithErebus();
 	void UpdateFirstLevel(float deltaSeconds);
+	void UpdateErebusReinforcements(float deltaSeconds);
 	void GenerateFirstLevel();
 	bool IsFirstLevelConnected(const std::vector<int>& tiles) const;
 	bool IsFirstLevelWalkable(float x, float y) const;
@@ -284,7 +287,6 @@ class Game
 	void DrawWorldHealthBars();
 	bool AllStoryDocumentsRead() const;
 	bool AreLevelEnginesActive() const;
-	bool AreLevelHostilesCleared() const;
 	WorldPoint FixedShipPosition(int shipIndex) const;
 	const wchar_t* FixedShipName(int shipIndex) const;
 	ShipLevelProfile Level02AsterionProfile() const;
@@ -395,6 +397,7 @@ class Game
 		float timer;
 		float healthBarUntil = 0.0f;
 		float hitFlashUntil = 0.0f;
+		float rebuildRemaining = 0.0f;
 
 	  private:
 		float hitHalfWidth;
@@ -423,6 +426,9 @@ class Game
 	std::vector<WorldPoint> m_FirstLevelWallVisuals;
 	std::vector<StoryDocument> m_StoryDocuments;
 	std::vector<LevelSurvivor> m_LevelSurvivors;
+	std::vector<WorldPoint> m_ErebusReinforcementSites;
+	float m_ErebusReinforcementTimer = 15.0f;
+	int m_ErebusReinforcementsDeployed = 0;
 	static constexpr int ErebusEngineCount = 12;
 	WorldPoint m_LevelEnginePositions[ErebusEngineCount];
 	bool m_LevelEngineActive[ErebusEngineCount];
