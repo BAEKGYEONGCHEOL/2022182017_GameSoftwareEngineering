@@ -84,6 +84,7 @@ struct Enemy
 	WorldPoint facingDirection;
 	bool moving;
 	float healthBarUntil = 0.0f;
+	float hitFlashUntil = 0.0f;
 };
 
 struct Projectile
@@ -129,6 +130,7 @@ struct LevelSurvivor
 	WorldPoint aimDirection;
 	int squadId;
 	float healthBarUntil = 0.0f;
+	float hitFlashUntil = 0.0f;
 	WorldPoint fleeFrom = {};
 	float fleeUntil = 0.0f;
 
@@ -174,6 +176,7 @@ struct NeutralNpc
 	bool talked;
 	float health;
 	float healthBarUntil = 0.0f;
+	float hitFlashUntil = 0.0f;
 };
 
 struct Asteroid
@@ -364,6 +367,7 @@ class Game
 	WorldPoint m_Player;
 	WorldPoint m_LastMoveDirection;
 	float m_PlayerHealth;
+	float m_PlayerHitFlashUntil = 0.0f;
 	float m_PlayerDeathTimer;
 	float m_AttackCooldown;
 	float m_AttackFlash;
@@ -389,6 +393,7 @@ class Game
 		int health;
 		float timer;
 		float healthBarUntil = 0.0f;
+		float hitFlashUntil = 0.0f;
 
 	  private:
 		float hitHalfWidth;

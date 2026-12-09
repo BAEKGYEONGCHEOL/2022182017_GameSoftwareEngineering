@@ -359,6 +359,14 @@ void PrototypeRenderer::DrawTriangle(const ScreenPoint& a,
 	DrawVertices(vertices, 3, r, g, bColor, alpha);
 }
 
+void PrototypeRenderer::SetMeshFlash(float red, float green, float blue, float amount)
+{
+	m_MeshFlashColor[0] = red;
+	m_MeshFlashColor[1] = green;
+	m_MeshFlashColor[2] = blue;
+	m_MeshFlashAmount = amount;
+}
+
 void PrototypeRenderer::DrawTriangles(
 	const std::vector<ColoredTriangle>& triangles, float offsetX, float offsetY,
 	const float* silhouetteColor)
@@ -372,13 +380,22 @@ void PrototypeRenderer::DrawTriangles(
 	for (size_t triangleIndex = 0; triangleIndex < triangles.size(); ++triangleIndex)
 	{
 		const ColoredTriangle& triangle = triangles[triangleIndex];
+		float red = silhouetteColor ? silhouetteColor[0] : triangle.red;
+		float green = silhouetteColor ? silhouetteColor[1] : triangle.green;
+		float blue = silhouetteColor ? silhouetteColor[2] : triangle.blue;
+		if (m_MeshFlashAmount > 0.0f)
+		{
+			red += (m_MeshFlashColor[0] - red) * m_MeshFlashAmount;
+			green += (m_MeshFlashColor[1] - green) * m_MeshFlashAmount;
+			blue += (m_MeshFlashColor[2] - blue) * m_MeshFlashAmount;
+		}
 		for (int vertexIndex = 0; vertexIndex < 3; ++vertexIndex)
 		{
 			*destination++ = triangle.points[vertexIndex].x + offsetX;
 			*destination++ = triangle.points[vertexIndex].y + offsetY;
-			*destination++ = silhouetteColor ? silhouetteColor[0] : triangle.red;
-			*destination++ = silhouetteColor ? silhouetteColor[1] : triangle.green;
-			*destination++ = silhouetteColor ? silhouetteColor[2] : triangle.blue;
+			*destination++ = red;
+			*destination++ = green;
+			*destination++ = blue;
 			*destination++ = triangle.alpha;
 			*destination++ = 0.0f;
 			*destination++ = 0.0f;

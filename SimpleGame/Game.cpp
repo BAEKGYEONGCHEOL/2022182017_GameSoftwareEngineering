@@ -18,6 +18,29 @@
 
 namespace
 {
+constexpr float HitFlashDuration = 0.16f;
+
+class ScopedHitFlash
+{
+public:
+	ScopedHitFlash(PrototypeRenderer* renderer, float until, float now,
+		float red, float green, float blue)
+		: m_Renderer(until > now ? renderer : nullptr)
+	{
+		if (m_Renderer)
+			m_Renderer->SetMeshFlash(red, green, blue, 0.88f * (until - now) / HitFlashDuration);
+	}
+
+	~ScopedHitFlash()
+	{
+		if (m_Renderer)
+			m_Renderer->SetMeshFlash(0.0f, 0.0f, 0.0f, 0.0f);
+	}
+
+private:
+	PrototypeRenderer* m_Renderer;
+};
+
 const float Pi = 3.1415926535f;
 const float ModelForwardAxisCorrection = Pi * 0.5f;
 const float ShipMeshYaw = Pi * 0.25f;
@@ -669,6 +692,7 @@ void Game::Reset()
 	m_DodgeTimer = 0.0f;
 	m_DamageCooldown = 0.0f;
 	m_TotalTime = 0.0f;
+	m_PlayerHitFlashUntil = 0.0f;
 	m_PlayerMoving = false;
 	m_ReloadTimer = 0.0f;
 	m_Projectiles.clear();
@@ -1412,8 +1436,9 @@ void Game::DrawVoidPortals()
 		const float scale = portal.MeshScale();
 		CreateSceneActor("VoidPortal", portal.position.x, portal.position.y, 0.0f, 1,
 			portal.position.x + portal.position.y,
-			[this, mesh, scale](const ActorTransform& transform)
+			[this, mesh, scale, flashUntil = portal.hitFlashUntil](const ActorTransform& transform)
 			{
+				const ScopedHitFlash flash(m_Renderer, flashUntil, m_TotalTime, 0.92f, 0.54f, 1.0f);
 				const auto point = WorldToScreen(transform.x, transform.y);
 				m_ModelLibrary.DrawMesh(m_Renderer, mesh, point.x, point.y, scale);
 			});
@@ -1508,6 +1533,8 @@ public:
 		const WorldPoint point = game.m_Player;
 		game.CreateSceneActor("Player", point.x, point.y, 0.0f, 1, point.x + point.y,
 			[&game, point](const ActorTransform&) {
+				const ScopedHitFlash flash(game.m_Renderer, game.m_PlayerHitFlashUntil,
+					game.m_TotalTime, 0.55f, 0.96f, 1.0f);
 				game.DrawCharacter(point, 0.20f, 0.72f, 0.86f, false,
 					game.m_LastMoveDirection, game.m_PlayerMoving, game.m_PlayerHealth <= 0.0f);
 			});
@@ -1526,7 +1553,11 @@ public:
 			for (const auto& npc : game.m_NeutralNpcs)
 				game.CreateSceneActor("NeutralNpc", npc.position.x, npc.position.y, 0.0f, 1,
 					npc.position.x + npc.position.y,
-					[&game, npc](const ActorTransform&) { game.DrawNeutralNpc(npc); });
+					[&game, npc](const ActorTransform&) {
+						const ScopedHitFlash flash(game.m_Renderer, npc.hitFlashUntil,
+							game.m_TotalTime, 0.93f, 1.0f, 0.72f);
+						game.DrawNeutralNpc(npc);
+					});
 
 		const auto& survivors = erebus ? game.m_LevelSurvivors : game.m_TutorialSurvivors;
 		for (size_t i = 0; i < survivors.size(); ++i)
@@ -1534,7 +1565,11 @@ public:
 			const auto& npc = survivors[i];
 			game.CreateSceneActor("Survivor", npc.position.x, npc.position.y, 0.0f, 1,
 				npc.position.x + npc.position.y,
-				[&game, npc, i](const ActorTransform&) { game.DrawLevelSurvivor(npc, i); });
+				[&game, npc, i](const ActorTransform&) {
+					const ScopedHitFlash flash(game.m_Renderer, npc.hitFlashUntil, game.m_TotalTime,
+						npc.confused ? 1.0f : 0.93f, npc.confused ? 0.59f : 1.0f, 0.72f);
+					game.DrawLevelSurvivor(npc, i);
+				});
 		}
 	}
 };
@@ -1553,6 +1588,8 @@ public:
 				continue;
 			game.CreateSceneActor("Void", enemy.position.x, enemy.position.y, 0.0f, 1,
 				enemy.position.x + enemy.position.y, [&game, enemy](const ActorTransform&) {
+					const ScopedHitFlash flash(game.m_Renderer, enemy.hitFlashUntil,
+						game.m_TotalTime, 1.0f, 0.42f, 0.88f);
 					const float attack = enemy.attackCooldown >= 0.62f
 						? Clamp((0.9f - enemy.attackCooldown) / 0.28f, 0.001f, 1.0f) : 0.0f;
 					game.DrawCharacter(enemy.position, 0.62f, 0.08f, 0.72f, true,
@@ -1701,6 +1738,7 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 				if (game.m_DamageCooldown > 0.0f || game.m_DodgeTimer > 0.0f)
 					continue;
 				game.m_PlayerHealth -= 18.0f;
+				game.m_PlayerHitFlashUntil = game.m_TotalTime + HitFlashDuration;
 				game.m_DamageCooldown = 0.8f;
 				game.SetMessage(L"공허종과 접촉했습니다. 계속 움직이십시오.", 1.4f);
 			}
@@ -1710,6 +1748,7 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 				const float voidDamage = survivor.confused ? 0.5f : 1.0f;
 				survivor.health -= voidDamage;
 				survivor.healthBarUntil = game.m_TotalTime + 3.0f;
+				survivor.hitFlashUntil = game.m_TotalTime + HitFlashDuration;
 				survivor.fear = 1.0f;
 				survivor.confused = survivor.armed && survivor.health > 0;
 				game.SetMessage(survivor.health > 0 ? L"공허종이 생존자를 공격했습니다."
@@ -1721,6 +1760,7 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 				NeutralNpc& npc = game.m_NeutralNpcs[targetIndex];
 				npc.health -= 1.0f;
 				npc.healthBarUntil = game.m_TotalTime + 3.0f;
+				npc.hitFlashUntil = game.m_TotalTime + HitFlashDuration;
 				npc.dead = npc.health <= 0.0f;
 				game.SetMessage(npc.dead ? L"공허종의 공격으로 승무원이 사망했습니다."
 								 : L"공허종이 승무원을 공격했습니다.",
@@ -2143,6 +2183,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			{
 				closest->health -= projectile.damage;
 				closest->healthBarUntil = m_TotalTime + 3.0f;
+				closest->hitFlashUntil = m_TotalTime + HitFlashDuration;
 				remove = true;
 				if (closest->health <= 0 && m_Mode == OnFoot &&
 					projectile.ownerType == ProjectileOwnerPlayer)
@@ -2161,6 +2202,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			{
 				enemy.health -= projectile.damage;
 				enemy.healthBarUntil = m_TotalTime + 3.0f;
+				enemy.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				remove = true;
 				if (enemy.health <= 0)
 				{
@@ -2191,6 +2233,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 
 				survivor.health -= projectile.damage;
 				survivor.healthBarUntil = m_TotalTime + 3.0f;
+				survivor.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				survivor.fear = 1.0f;
 				survivor.confused = survivor.armed && survivor.health > 0;
 				remove = true;
@@ -2209,6 +2252,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					continue;
 				npc.health -= static_cast<float>(projectile.damage);
 				npc.healthBarUntil = m_TotalTime + 3.0f;
+				npc.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				npc.dead = npc.health <= 0.0f;
 				remove = true;
 				SetMessage(npc.dead ? L"승무원이 사망했습니다. 이 결과는 되돌릴 수 없습니다."
@@ -2231,6 +2275,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					continue;
 				enemy.health -= projectile.damage;
 				enemy.healthBarUntil = m_TotalTime + 3.0f;
+				enemy.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				remove = true;
 				if (enemy.health <= 0)
 					enemy.active = false;
@@ -2242,6 +2287,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				Length(projectile.position.x - m_Player.x, projectile.position.y - m_Player.y) < 0.5f)
 			{
 				m_PlayerHealth -= 9.0f;
+				m_PlayerHitFlashUntil = m_TotalTime + HitFlashDuration;
 				m_DamageCooldown = 0.35f;
 				remove = true;
 				SetMessage(L"공황 상태의 생존자가 플레이어를 적으로 오인했습니다.", 1.8f);
@@ -2264,6 +2310,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 
 				survivor.health -= 1.0f;
 				survivor.healthBarUntil = m_TotalTime + 3.0f;
+				survivor.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				survivor.fear = std::min(1.0f, survivor.fear + 0.35f);
 				if (projectile.ownerId >= 0 &&
 					static_cast<size_t>(projectile.ownerId) < survivors.size() &&
@@ -2283,6 +2330,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 						continue;
 					npc.health -= 1.0f;
 					npc.healthBarUntil = m_TotalTime + 3.0f;
+					npc.hitFlashUntil = m_TotalTime + HitFlashDuration;
 					npc.dead = npc.health <= 0.0f;
 					remove = true;
 					SetMessage(npc.dead ? L"공황 상태의 오인 사격으로 승무원이 사망했습니다."

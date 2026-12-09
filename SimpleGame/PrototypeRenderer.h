@@ -67,6 +67,7 @@ class PrototypeRenderer
 		float g,
 		float bColor,
 		float alpha);
+	void SetMeshFlash(float red, float green, float blue, float amount);
 	void DrawTriangles(
 		const std::vector<ColoredTriangle>& triangles, float offsetX = 0.0f,
 		float offsetY = 0.0f, const float* silhouetteColor = nullptr);
@@ -129,6 +130,8 @@ class PrototypeRenderer
 	void* m_FontHandle;
 	std::unordered_map<wchar_t, GLuint> m_Glyphs;
 	std::vector<float> m_BatchedVertices;
+	float m_MeshFlashColor[3] = {};
+	float m_MeshFlashAmount = 0.0f;
 	std::vector<TextCommand> m_TextCommands;
 	unsigned int m_DrawCallCount;
 	unsigned int m_BatchCount;
