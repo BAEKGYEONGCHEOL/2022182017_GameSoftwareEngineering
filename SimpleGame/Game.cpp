@@ -1434,8 +1434,15 @@ void Game::DrawVoidPortals()
 		const std::string mesh = std::string(portal.MeshName()) +
 			(portal.health <= 0 ? "_Destroyed" : "");
 		const float scale = portal.MeshScale();
+		float halfWidth = 0.0f;
+		float halfHeight = 0.0f;
+		m_ModelLibrary.GetMeshHalfExtents(mesh, 0.0f, halfWidth, halfHeight);
+		// Sort ground-hugging portals from the rear edge of their footprint.
+		const float meshToWorld = scale / (TileWidth * 0.5f);
+		const WorldPoint rear = {portal.position.x - halfWidth * meshToWorld,
+			portal.position.y - halfHeight * meshToWorld};
 		CreateSceneActor("VoidPortal", portal.position.x, portal.position.y, 0.0f, 1,
-			portal.position.x + portal.position.y,
+			WorldVisibility::SortOrder(*this, rear, rear.x + rear.y),
 			[this, mesh, scale, flashUntil = portal.hitFlashUntil](const ActorTransform& transform)
 			{
 				const ScopedHitFlash flash(m_Renderer, flashUntil, m_TotalTime, 0.92f, 0.54f, 1.0f);

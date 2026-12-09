@@ -204,12 +204,19 @@ void Game::GenerateFirstLevel()
 	};
 	const WorldPoint clusterSites[] = {{-80.0f, -40.0f}, {0.0f, -40.0f},
 		{80.0f, -40.0f}, {-80.0f, 40.0f}, {0.0f, 40.0f}, {80.0f, 40.0f}};
-	const WorldPoint satelliteOffsets[] = {{7.0f, 0.0f}, {-7.0f, 0.0f},
-		{0.0f, 7.0f}, {0.0f, -7.0f}};
+	std::uniform_real_distribution<float> clusterAngle(0.0f, 6.2831853f);
+	std::uniform_real_distribution<float> satelliteDistance(5.5f, 8.0f);
 	int clusterIndex = 0;
 	for (const WorldPoint& site : clusterSites)
 	{
 		const int size = 2 + clusterIndex++ % 2;
+		WorldPoint satelliteOffsets[24];
+		for (WorldPoint& offset : satelliteOffsets)
+		{
+			const float angle = clusterAngle(random);
+			const float radius = satelliteDistance(random);
+			offset = {std::cos(angle) * radius, std::sin(angle) * radius};
+		}
 		place(site, 3.0f, [&](WorldPoint center) {
 			for (const VoidPortal& portal : m_VoidPortals)
 				if (portal.size > 1 && Length(center.x - portal.position.x,
@@ -221,8 +228,10 @@ void Game::GenerateFirstLevel()
 			for (const WorldPoint& offset : satelliteOffsets)
 			{
 				const WorldPoint point = {center.x + offset.x, center.y + offset.y};
-				if (canPlace(point, 1.0f))
-					satellites[found++] = point;
+				if (!canPlace(point, 1.0f) ||
+					(found == 1 && Length(point.x - satellites[0].x, point.y - satellites[0].y) < 4.0f))
+					continue;
+				satellites[found++] = point;
 				if (found == 2)
 					break;
 			}
