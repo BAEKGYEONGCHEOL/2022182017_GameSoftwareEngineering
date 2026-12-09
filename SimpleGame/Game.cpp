@@ -1338,7 +1338,8 @@ bool Game::VoidPortal::IsHitBy(const WorldPoint& start, const WorldPoint& end) c
 class Game::WorldVisibility
 {
 public:
-	static float SortOrder(const Game& game, WorldPoint point, float order)
+	static float SortOrder(const Game& game, WorldPoint point, float order,
+		bool buildingsOnly = false)
 	{
 		for (const auto& prop : game.m_VisibleScenery)
 		{
@@ -1346,7 +1347,8 @@ public:
 			const float dy = point.y - prop.position.y;
 			if (!BuildingRenderer::IsBuilding(prop.meshName))
 			{
-				if (std::fabs(dx - dy) <= prop.halfWidth + prop.halfHeight && dx + dy > 0.0f)
+				if (!buildingsOnly && std::fabs(dx - dy) <= prop.halfWidth + prop.halfHeight &&
+					dx + dy > 0.0f)
 					order = std::max(order, prop.position.x + prop.position.y + 0.001f);
 				continue;
 			}
@@ -3404,7 +3406,8 @@ void Game::RenderInterior()
 		m_VisibleScenery.push_back({position, placement.mesh, placement.scale, placement.yaw,
 			bounds.halfWidth, bounds.halfHeight});
 		CreateSceneActor("NoctisTree", position.x, position.y, 0.0f, 1,
-			position.x + position.y, [this, placement](const ActorTransform& transform)
+			WorldVisibility::SortOrder(*this, position, position.x + position.y, true),
+			[this, placement](const ActorTransform& transform)
 		{
 			const ScreenPoint ground = WorldToScreen(transform.x, transform.y);
 			m_Renderer->DrawSoftShadow(ground.x, ground.y, 44.0f, 17.0f, 0.62f);
@@ -4140,12 +4143,16 @@ void Game::CreateInteriorPropActors(const std::vector<InteriorPropPlacement>& pr
 	const float rowRadius = horizontalLimit / TileWidth + verticalLimit / TileHeight + 30.0f;
 	const auto first = std::lower_bound(props.begin(), props.end(), m_Player.y - rowRadius,
 		[](const InteriorPropPlacement& prop, float row) { return prop.position.y < row; });
-	for (auto it = first; it != props.end() && it->position.y <= m_Player.y + rowRadius; ++it)
+	const auto last = std::upper_bound(first, props.end(), m_Player.y + rowRadius,
+		[](float row, const InteriorPropPlacement& prop) { return row < prop.position.y; });
+	for (auto it = first; it != last; ++it)
+		if (BuildingRenderer::IsBuilding(it->meshName))
+			BuildingRenderer::Draw(*this, *it);
+	for (auto it = first; it != last; ++it)
 	{
 		const InteriorPropPlacement& prop = *it;
 		if (BuildingRenderer::IsBuilding(prop.meshName))
 		{
-			BuildingRenderer::Draw(*this, prop);
 			continue;
 		}
 		const Obstacle footprint = BuildMeshCollision(prop.position.x, prop.position.y,
@@ -4165,7 +4172,7 @@ void Game::CreateInteriorPropActors(const std::vector<InteriorPropPlacement>& pr
 			prop.position.y,
 			0.0f,
 			1,
-			prop.position.x + prop.position.y,
+			WorldVisibility::SortOrder(*this, prop.position, prop.position.x + prop.position.y, true),
 			[this, prop, footprint](const ActorTransform& transform)
 			{
 				const ScreenPoint screen =

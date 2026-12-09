@@ -142,9 +142,11 @@ void Game::UpdateErebusReinforcements(float deltaSeconds)
 void Game::GenerateFirstLevel()
 {
 	m_LevelVoidGatheringRules = {4, 12.0f, 4.0f};
-	// 1440² is just over twice the area of the former 1016² grid.
-	m_FirstLevelSize = 1440;
+	// Keep tile and block sizes while reducing the former 1440² area by about half.
+	m_FirstLevelSize = 1024;
 	const int half = m_FirstLevelSize / 2;
+	constexpr int DistrictMin = -240;
+	constexpr int DistrictMax = 320;
 	m_FirstLevelTiles.resize(m_FirstLevelSize * m_FirstLevelSize);
 	m_FirstLevelFloorVisuals.clear();
 	m_FirstLevelWallVisuals.clear();
@@ -167,7 +169,8 @@ void Game::GenerateFirstLevel()
 		for (int x = -half; x < half; ++x)
 		{
 			const bool road = std::abs(x % 80) <= 5 || std::abs(y % 80) <= 5;
-			const bool ruinedDistrict = (x > -400 && x < 400 && y > -400 && y < 400);
+			const bool ruinedDistrict = x >= DistrictMin && x < DistrictMax &&
+				y >= DistrictMin && y < DistrictMax;
 			m_FirstLevelTiles[(y + half) * m_FirstLevelSize + x + half] =
 				road ? 3 : ruinedDistrict ? 2 : 1;
 		}
@@ -180,25 +183,21 @@ void Game::GenerateFirstLevel()
 	std::mt19937 random(m_LevelSeed);
 	std::uniform_int_distribution<int> variant(0, 4);
 	std::uniform_int_distribution<int> jitter(-3, 3);
-	for (int y = -half; y < half; y += 80)
-		for (int x = -half; x < half; x += 80)
+	for (int y = DistrictMin; y < DistrictMax; y += 80)
+		for (int x = DistrictMin; x < DistrictMax; x += 80)
 		{
-			const bool district = x >= -400 && x < 400 && y >= -400 && y < 400;
-			if (district)
-			{
-				for (int row = 0; row < 3; ++row)
-					for (int column = 0; column < 3; ++column)
-					{
-						const WorldPoint position = {x + 19.0f + column * 20.0f + jitter(random),
-							y + 21.0f + row * 20.0f + jitter(random)};
-						if (Length(position.x - m_Player.x, position.y - m_Player.y) < 10.0f)
-							continue;
-						const int buildingType = variant(random);
-						m_LevelInteriorProps.push_back({
-							position,
-							buildings[buildingType], 20.0f, 0.0f, 2.0f, 2.0f});
-					}
-			}
+			for (int row = 0; row < 3; ++row)
+				for (int column = 0; column < 3; ++column)
+				{
+					const WorldPoint position = {x + 19.0f + column * 20.0f + jitter(random),
+						y + 21.0f + row * 20.0f + jitter(random)};
+					if (Length(position.x - m_Player.x, position.y - m_Player.y) < 10.0f)
+						continue;
+					const int buildingType = variant(random);
+					m_LevelInteriorProps.push_back({
+						position,
+						buildings[buildingType], 20.0f, 0.0f, 2.0f, 2.0f});
+				}
 		}
 
 	// One planting candidate per 4×4 cell. Keep a clear route around each trunk.
