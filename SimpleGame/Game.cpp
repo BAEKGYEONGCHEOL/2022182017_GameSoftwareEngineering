@@ -191,7 +191,6 @@ const NoctisTreePlacement NoctisTrees[] = {
 	{{14.0f, -30.0f}, "TREE_05_Weeping_Living", 13.0f, Pi * 1.0f},
 	{{18.0f, -30.0f}, "TREE_01_Umbrella_Living", 20.0f, Pi * 1.5f},
 };
-const float NoctisTreeTrunkRadius = 0.26f;
 
 bool IsNoctisUrban(float x, float y)
 {
@@ -2511,11 +2510,7 @@ bool Game::IsBlockedByInteriorProps(float x,
 			std::fabs(y - prop.position.y) > radius + 12.0f)
 			continue;
 		if (prop.meshName.compare(0, 5, "TREE_") == 0)
-		{
-			if (Length(x - prop.position.x, y - prop.position.y) < radius + NoctisTreeTrunkRadius)
-				return true;
 			continue;
-		}
 		if (OverlapsObstacle(x, y, radius, prop.collision))
 			return true;
 	}
@@ -2540,14 +2535,6 @@ bool Game::IsBlockedByInteriorFixture(
 
 	if (!firstLevel)
 	{
-		for (const NoctisTreePlacement& tree : NoctisTrees)
-		{
-			const float dx = x - tree.position.x;
-			const float dy = y - tree.position.y;
-			const float clearance = radius + NoctisTreeTrunkRadius;
-			if (dx * dx + dy * dy < clearance * clearance)
-				return true;
-		}
 		const auto& footprints = m_NoctisSystemsOnline ?
 			m_NoctisPoweredBuildingCollisions : m_NoctisUnpoweredBuildingCollisions;
 		for (const Obstacle& footprint : footprints)

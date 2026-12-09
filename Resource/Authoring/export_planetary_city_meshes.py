@@ -23,7 +23,7 @@ def append_tree_triangles(lines, source):
         # Keep the authored mesh intact and limit the streamed runtime geometry.
         source.data.calc_loop_triangles()
         triangle_count = len(source.data.loop_triangles)
-        budget = 850 if source.name.endswith("_Foliage") else 550
+        budget = 220 if source.name.endswith("_Foliage") else 340
         if triangle_count <= budget:
             append_triangles(lines, source.data, source.matrix_world)
             return

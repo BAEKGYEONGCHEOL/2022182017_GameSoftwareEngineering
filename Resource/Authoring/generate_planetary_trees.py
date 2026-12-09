@@ -43,7 +43,7 @@ def tube(bm, points, radii, sides, rng, dead=False):
 
 
 def foliage(bm, center, size, rng):
-    verts = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1)['verts']
+    verts = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1)['verts']
     center = Vector(center)
     material = rng.choice((5, 5, 6))
     for v in verts:
@@ -66,7 +66,7 @@ def build(index, dead):
 
     top = .91 if dead else 1.0
     trunk = [stem(t*top) for t in (0,.1,.27,.46,.65,.83,1)]
-    tube(wood,trunk,[trunk_radius*r for r in (1.48,1,.89,.67,.49,.29,.09)],9,
+    tube(wood,trunk,[trunk_radius*r for r in (1.48,1,.89,.67,.49,.29,.09)],7,
          random.Random(823+index),dead)
     for j in range(7):
         a = j*math.tau/7
@@ -89,7 +89,7 @@ def build(index, dead):
         if index == 4:
             tip.z = elbow.z-h*(.08+.04*t)
         thickness = trunk_radius*(.54-.29*t)
-        tube(wood,[attach,elbow,tip],[thickness,thickness*.60,.018],6,
+        tube(wood,[attach,elbow,tip],[thickness,thickness*.60,.018],4,
              random.Random(490+j),dead)
         perpendicular = Vector((-direction.y,direction.x,0))
         for k in (-1,0,1):
@@ -98,13 +98,13 @@ def build(index, dead):
             end.z += h*(-.18 if index == 4 else (.07+.03*(k==0)))
             if dead and (j+k)%4 == 0:
                 end = start.lerp(end,.53)
-            tube(wood,[start,start.lerp(end,.56),end],[thickness*.36,.025,.005],
-                 5,random.Random(600+j*8+k),dead)
-        if not dead:
-            # One rounded cluster covers the branch tips as a group.
+            tube(wood,[start,end],[thickness*.36,.005],
+                 3,random.Random(600+j*8+k),dead)
+        if not dead and (j % 2 == 0 or j == count - 1):
+            # Larger clusters at alternating branch tips preserve crown coverage.
             center = elbow.lerp(tip, .87)
             center.z += h * (-.13 if index == 4 else .07)
-            radius = (.99, .68, .91, .68, .63)[index]
+            radius = (.99, .68, .91, .68, .63)[index] * 1.25
             height_ratio = (.54, 1.24, .93, .69, 1.65)[index]
             foliage(leaves, center, (radius, radius*.90, radius*height_ratio), leaf_rng)
     if dead:
@@ -135,6 +135,7 @@ def mesh_object(bm, name, collection, materials):
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.preferences.filepaths.save_version = 0
     bpy.context.preferences.filepaths.save_version = 0
     scene = bpy.context.scene
     scene.unit_settings.system = 'METRIC'
