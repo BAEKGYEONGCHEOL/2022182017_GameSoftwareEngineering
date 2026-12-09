@@ -11,6 +11,7 @@
 namespace
 {
 const WorldPoint FirstLevelWeaponPosition = {-1.5f, 0.0f};
+constexpr float ErebusReinforcementInterval = 30.0f;
 
 enum SurvivorPattern
 {
@@ -83,47 +84,59 @@ void Game::UpdateFirstLevel(float deltaSeconds)
 
 void Game::UpdateErebusReinforcements(float deltaSeconds)
 {
-	constexpr int DeploymentLimit = 24;
-	constexpr int ActiveLimit = 12;
-	if (m_ErebusReinforcementSites.empty())
-		return;
+	constexpr int FriendlyDeploymentLimit = 24;
+	constexpr int HostileDeploymentLimit = 40;
+	constexpr int ActiveLimit = 20;
+	constexpr int BuildingsPerWave = 5;
 	m_ErebusReinforcementTimer -= deltaSeconds;
 	if (m_ErebusReinforcementTimer > 0.0f)
 		return;
+	m_ErebusReinforcementTimer = ErebusReinforcementInterval;
 
 	const auto active = std::count_if(m_LevelSurvivors.begin(), m_LevelSurvivors.end(),
 		[](const LevelSurvivor& npc) { return npc.erebusReinforcement && npc.health > 0.0f; });
-	if (active >= ActiveLimit)
+	int available = ActiveLimit - static_cast<int>(active);
+	if (available < 2 || m_ErebusReinforcementSites.empty())
 		return;
 
 	std::mt19937 random(m_LevelSeed + static_cast<unsigned int>(m_ErebusReinforcementRoll++));
-	const bool hostile = std::uniform_int_distribution<int>(1, 20)(random) <= m_ErebusFriendlyKills;
-	if (!hostile && m_ErebusReinforcementsDeployed >= DeploymentLimit)
+	std::uniform_int_distribution<int> hostilityRoll(1, 20);
+	std::shuffle(m_ErebusReinforcementSites.begin(), m_ErebusReinforcementSites.end(), random);
+	int buildingsUsed = 0;
+	for (const ErebusReinforcementSite& site : m_ErebusReinforcementSites)
 	{
-		m_ErebusReinforcementTimer = 15.0f;
-		return;
-	}
-	for (size_t index = 0; index < m_ErebusReinforcementSites.size(); ++index)
-	{
-		const WorldPoint point = m_ErebusReinforcementSites[
-			(index + m_ErebusReinforcementRoll) % m_ErebusReinforcementSites.size()];
-		auto overlaps = [&](const auto& actor) {
-			return actor.health > 0 && Length(point.x - actor.position.x, point.y - actor.position.y) < 1.0f;
+		if (available < 2 || buildingsUsed == BuildingsPerWave)
+			break;
+
+		auto isFree = [&](WorldPoint point) {
+			auto overlaps = [&](const auto& actor) {
+				return actor.health > 0 &&
+					Length(point.x - actor.position.x, point.y - actor.position.y) < 1.0f;
+			};
+			return Length(point.x - m_Player.x, point.y - m_Player.y) >= 2.0f &&
+				std::none_of(m_LevelSurvivors.begin(), m_LevelSurvivors.end(), overlaps) &&
+				std::none_of(m_Enemies.begin(), m_Enemies.end(), overlaps);
 		};
-		if (Length(point.x - m_Player.x, point.y - m_Player.y) < 2.0f ||
-			std::any_of(m_LevelSurvivors.begin(), m_LevelSurvivors.end(), overlaps) ||
-			std::any_of(m_Enemies.begin(), m_Enemies.end(), overlaps))
+		if (!isFree(site.positions[0]) || !isFree(site.positions[1]))
 			continue;
-		const int id = static_cast<int>(m_LevelSurvivors.size());
-		m_LevelSurvivors.push_back({point, id, false, SurvivorGuard, 3.0f, 0.0f,
-			0.0f, 0.0f, point, true, hostile, {1.0f, 0.0f}, -1});
-		m_LevelSurvivors.back().erebusReinforcement = true;
-		if (!hostile)
-			++m_ErebusReinforcementsDeployed;
-		m_ErebusReinforcementTimer = 15.0f;
-		return;
+
+		const bool hostile = hostilityRoll(random) <= m_ErebusFriendlyKills;
+		int& deployed = hostile ? m_ErebusHostileReinforcementsDeployed : m_ErebusReinforcementsDeployed;
+		const int deploymentLimit = hostile ? HostileDeploymentLimit : FriendlyDeploymentLimit;
+		if (deployed + 2 > deploymentLimit)
+			continue;
+
+		for (const WorldPoint& point : site.positions)
+		{
+			const int id = static_cast<int>(m_LevelSurvivors.size());
+			m_LevelSurvivors.push_back({point, id, false, SurvivorGuard, 3.0f, 0.0f,
+				0.0f, 0.0f, point, true, hostile, {1.0f, 0.0f}, -1});
+			m_LevelSurvivors.back().erebusReinforcement = true;
+		}
+		deployed += 2;
+		available -= 2;
+		++buildingsUsed;
 	}
-	m_ErebusReinforcementTimer = 2.0f;
 }
 
 void Game::GenerateFirstLevel()
@@ -141,8 +154,9 @@ void Game::GenerateFirstLevel()
 	m_VoidPortals.clear();
 	m_StoryDocuments.clear();
 	m_ErebusReinforcementSites.clear();
-	m_ErebusReinforcementTimer = 15.0f;
+	m_ErebusReinforcementTimer = ErebusReinforcementInterval;
 	m_ErebusReinforcementsDeployed = 0;
+	m_ErebusHostileReinforcementsDeployed = 0;
 	m_ErebusFriendlyKills = 0;
 	m_ErebusReinforcementRoll = 0;
 	m_Projectiles.clear();
@@ -228,16 +242,20 @@ void Game::GenerateFirstLevel()
 	{
 		if (std::fabs(building.x) > 150.0f || std::fabs(building.y) > 170.0f)
 			continue;
-		const WorldPoint exits[] = {{building.x + building.halfWidth + 1.0f, building.y},
-			{building.x, building.y + building.halfHeight + 1.0f}};
-		for (const WorldPoint& exit : exits)
-			if (IsFirstLevelAreaWalkable(exit.x, exit.y, 0.5f))
+		const float frontX = building.x + building.halfWidth + 1.0f;
+		const float frontY = building.y + building.halfHeight + 1.0f;
+		const ErebusReinforcementSite exits[] = {
+			{{{frontX, building.y - 0.75f}, {frontX, building.y + 0.75f}}},
+			{{{building.x - 0.75f, frontY}, {building.x + 0.75f, frontY}}}
+		};
+		for (const ErebusReinforcementSite& exit : exits)
+			if (IsFirstLevelAreaWalkable(exit.positions[0].x, exit.positions[0].y, 0.5f) &&
+				IsFirstLevelAreaWalkable(exit.positions[1].x, exit.positions[1].y, 0.5f))
 			{
 				m_ErebusReinforcementSites.push_back(exit);
 				break;
 			}
 	}
-	std::shuffle(m_ErebusReinforcementSites.begin(), m_ErebusReinforcementSites.end(), random);
 	std::vector<WorldPoint> occupied = {m_Player, {-57.0f, -57.0f}};
 	auto canPlace = [&](WorldPoint point, float clearance)
 	{
@@ -358,11 +376,13 @@ void Game::GenerateFirstLevel()
 		});
 	}
 	AssignSurvivorSquads(m_LevelSurvivors);
-	for (int i = 0; i < 64; ++i)
+	for (int i = 0; i < 128; ++i)
 	{
-		place({-57.0f + (i % 8) * 19.0f, -144.0f + (i / 8) * 24.0f}, 0.8f,
+		place({-97.0f + (i % 16) * 15.0f, -144.0f + (i / 16) * 24.0f}, 0.8f,
 			[&](WorldPoint point) {
-				addSurvivor(point, i % 8, false, 3.0f);
+				const int civilianPatterns[] = {SurvivorFrozen, SurvivorTrembling, SurvivorHiding,
+					SurvivorSearching, SurvivorMedic, SurvivorMechanic, SurvivorSignalAnalyst};
+				addSurvivor(point, civilianPatterns[i % 7], false, 3.0f);
 				return true;
 			});
 	}
@@ -376,6 +396,16 @@ void Game::GenerateFirstLevel()
 				m_StoryDocuments.push_back({point, i, false});
 				return true;
 			});
+	const WorldPoint guardSites[] = {{-47.0f, -52.0f}, {-62.0f, -47.0f},
+		{-20.0f, -41.0f}, {-42.0f, 3.0f}, {5.0f, 37.0f}, {50.0f, -5.0f}};
+	for (const WorldPoint& site : guardSites)
+		place(site, 0.8f, [&](WorldPoint point) {
+			addSurvivor(point, SurvivorGuard, false, 3.0f);
+			LevelSurvivor& guard = m_LevelSurvivors.back();
+			guard.armed = true;
+			guard.erebusReinforcement = true;
+			return true;
+		});
 	RebuildMonitoringMapCache();
 }
 

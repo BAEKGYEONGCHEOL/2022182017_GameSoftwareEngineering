@@ -438,9 +438,14 @@ class Game
 	std::vector<WorldPoint> m_FirstLevelWallVisuals;
 	std::vector<StoryDocument> m_StoryDocuments;
 	std::vector<LevelSurvivor> m_LevelSurvivors;
-	std::vector<WorldPoint> m_ErebusReinforcementSites;
-	float m_ErebusReinforcementTimer = 15.0f;
+	struct ErebusReinforcementSite
+	{
+		WorldPoint positions[2];
+	};
+	std::vector<ErebusReinforcementSite> m_ErebusReinforcementSites;
+	float m_ErebusReinforcementTimer = 0.0f;
 	int m_ErebusReinforcementsDeployed = 0;
+	int m_ErebusHostileReinforcementsDeployed = 0;
 	int m_ErebusFriendlyKills = 0;
 	int m_ErebusReinforcementRoll = 0;
 	static constexpr int ErebusEngineCount = 12;

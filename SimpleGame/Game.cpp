@@ -927,24 +927,6 @@ public:
 				const auto groundPoint = game.WorldToScreen(transform.x, transform.y);
 				game.m_ModelLibrary.DrawMesh(game.m_Renderer, prop.meshName,
 					groundPoint.x, groundPoint.y, prop.scale, yaw);
-				if (prop.meshName.find("_Burning") != std::string::npos)
-				{
-					const float roofHeight = prop.scale *
-						game.m_ModelLibrary.GetGroundedMeshHeight(prop.meshName, 3.0f);
-					for (int i = 0; i < 3; ++i)
-					{
-						const float x = groundPoint.x + (i - 1) * prop.scale;
-						const float y = groundPoint.y + roofHeight * (0.48f + i * 0.1f);
-						const float flicker = std::sin(game.m_TotalTime * 11.0f + i * 2.3f);
-						game.m_Renderer->DrawEllipse(x, y + 8.0f, 36.0f, 36.0f,
-							1.0f, 0.26f, 0.04f, 0.22f);
-						game.m_Renderer->DrawTriangle({x - 9.0f, y}, {x + 9.0f, y},
-							{x + flicker * 6.0f, y + 28.0f + flicker * 6.0f},
-							1.0f, 0.35f, 0.06f, 0.9f);
-						game.m_Renderer->DrawTriangle({x - 4.0f, y}, {x + 4.0f, y},
-							{x + flicker * 3.0f, y + 16.0f}, 1.0f, 0.86f, 0.25f, 1.0f);
-					}
-				}
 			})->SetVisible(true);
 	}
 };
