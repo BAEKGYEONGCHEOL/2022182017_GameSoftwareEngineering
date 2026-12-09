@@ -45,10 +45,12 @@ def tube(bm, points, radii, sides, rng, dead=False):
 def foliage(bm, center, size, rng):
     verts = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1)['verts']
     center = Vector(center)
+    material = rng.choice((5, 5, 6))
     for v in verts:
-        v.co = center + Vector(tuple(v.co[k]*size[k] for k in range(3)))*rng.uniform(.81,1.19)
+        v.co = center + Vector(tuple(v.co[k]*size[k] for k in range(3)))
     for face in {f for v in verts for f in v.link_faces}:
-        face.material_index = rng.choices((4,5,6,7),(1,4,4,1))[0]
+        face.material_index = material
+        face.smooth = True
 
 
 def build(index, dead):
@@ -99,7 +101,7 @@ def build(index, dead):
             tube(wood,[start,start.lerp(end,.56),end],[thickness*.36,.025,.005],
                  5,random.Random(600+j*8+k),dead)
             if not dead:
-                scale = (.67,.51,.60,.44,.41)[index]*leaf_rng.uniform(.8,1.17)
+                scale = (.67,.51,.60,.44,.41)[index]*leaf_rng.uniform(.94,1.06)
                 z_scale = (.58,1.20,.96,.72,1.68)[index]
                 foliage(leaves,end,(scale,scale*.88,scale*z_scale),leaf_rng)
                 if index in (0,2,4):
