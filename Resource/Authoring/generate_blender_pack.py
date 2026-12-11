@@ -448,14 +448,36 @@ def build_humanoid(root):
     return c, arm
 
 
+def void_run_action(arm):
+    frames = {}
+    for frame, lift, pitch, front, back, tuck in (
+        (1, .02, 4, -28, 32, 4),
+        (4, .08, -8, -12, -34, 25),
+        (7, .20, -3, 24, -29, 42),
+        (10, .10, 10, 36, 12, 12),
+        (13, .02, 4, -28, 32, 4),
+    ):
+        # Root local Y points up on the quadruped rig.
+        pose = {'root': {'loc': (0, lift, 0)}, 'spine': {'rot': (pitch, 0, 0)},
+                'head': {'rot': (-pitch * .65, 0, 0)},
+                'tail': {'rot': (-pitch, 0, 0)}}
+        for side, sign in (('L', 1), ('R', -1)):
+            pose[f'leg_front.{side}'] = {'rot': (front + sign * 5, 0, 0)}
+            pose[f'leg_back.{side}'] = {'rot': (back - sign * 5, 0, 0)}
+            pose[f'paw_front.{side}'] = {'rot': (tuck, 0, 0)}
+            pose[f'paw_back.{side}'] = {'rot': (-tuck * .7, 0, 0)}
+            pose[f'blade.{side}'] = {'rot': (-12 + pitch * .5, 0, sign * 6)}
+        frames[frame] = pose
+    return action(arm, 'VOID_Run_Loop', frames, True)
+
+
 def void_actions(arm):
     action(arm,'VOID_Pose_Turn_Neg45',{1:{'spine':{'rot':(0,0,12)},'neck':{'rot':(0,0,18)},'head':{'rot':(0,0,15)}}})
     action(arm,'VOID_Pose_Turn_Zero',{1:{}})
     action(arm,'VOID_Pose_Turn_Pos45',{1:{'spine':{'rot':(0,0,-12)},'neck':{'rot':(0,0,-18)},'head':{'rot':(0,0,-15)}}})
     walk={1:{'leg_front.L':{'rot':(25,0,0)},'leg_front.R':{'rot':(-25,0,0)},'leg_back.L':{'rot':(-22,0,0)},'leg_back.R':{'rot':(22,0,0)}},9:{'leg_front.L':{'rot':(-25,0,0)},'leg_front.R':{'rot':(25,0,0)},'leg_back.L':{'rot':(22,0,0)},'leg_back.R':{'rot':(-22,0,0)}},17:{'leg_front.L':{'rot':(25,0,0)},'leg_front.R':{'rot':(-25,0,0)},'leg_back.L':{'rot':(-22,0,0)},'leg_back.R':{'rot':(22,0,0)}}}
     action(arm,'VOID_Walk_Loop',walk,True)
-    run={1:{'root':{'loc':(0,0,0.08)},'spine':{'rot':(12,0,0)},'leg_front.L':{'rot':(42,0,0)},'leg_front.R':{'rot':(-42,0,0)},'leg_back.L':{'rot':(-38,0,0)},'leg_back.R':{'rot':(38,0,0)}},6:{'root':{'loc':(0,0,0)},'leg_front.L':{'rot':(-42,0,0)},'leg_front.R':{'rot':(42,0,0)},'leg_back.L':{'rot':(38,0,0)},'leg_back.R':{'rot':(-38,0,0)}},11:{'root':{'loc':(0,0,0.08)},'spine':{'rot':(12,0,0)},'leg_front.L':{'rot':(42,0,0)},'leg_front.R':{'rot':(-42,0,0)},'leg_back.L':{'rot':(-38,0,0)},'leg_back.R':{'rot':(38,0,0)}}}
-    action(arm,'VOID_Run_Loop',run,True)
+    void_run_action(arm)
     action(arm,'VOID_Turn_Left_90',{1:{},8:{'root':{'rot':(0,0,45)},'neck':{'rot':(0,0,-20)}},16:{'root':{'rot':(0,0,90)}}})
     action(arm,'VOID_Turn_Right_90',{1:{},8:{'root':{'rot':(0,0,-45)},'neck':{'rot':(0,0,20)}},16:{'root':{'rot':(0,0,-90)}}})
     action(arm,'VOID_Attack_Pounce',{1:{'spine':{'rot':(-8,0,0)}},8:{'root':{'loc':(0,-0.18,0.12)},'spine':{'rot':(25,0,0)},'blade.L':{'rot':(-60,0,20)},'blade.R':{'rot':(-60,0,-20)}},13:{'root':{'loc':(0,-0.65,0.30)},'head':{'rot':(-25,0,0)},'blade.L':{'rot':(35,0,-15)},'blade.R':{'rot':(35,0,15)}},24:{}})

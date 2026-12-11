@@ -142,6 +142,7 @@ void Game::UpdateErebusReinforcements(float deltaSeconds)
 
 void Game::GenerateFirstLevel()
 {
+	m_VoidAssaultClusterRatio = 0.25f;
 	m_LevelVoidGatheringRules = {4, 12.0f, 4.0f};
 	// Halve each axis of the original 1440-tile map without rescaling props.
 	m_FirstLevelSize = 720;
@@ -337,9 +338,11 @@ void Game::GenerateFirstLevel()
 				return false;
 
 			addPortal(center, size);
+			m_VoidPortals.back().clusterId = clusterIndex;
 			for (const WorldPoint& point : satellites)
 			{
 				addPortal(point, 1);
+				m_VoidPortals.back().clusterId = clusterIndex;
 				occupied.push_back(point);
 			}
 			return true;

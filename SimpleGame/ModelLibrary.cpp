@@ -47,6 +47,11 @@ bool ModelLibrary::Load()
 	for (const char* path : elitePaths)
 		if (LoadMeshFile(path))
 			break;
+	const char* motionPaths[] = {"./Data/VoidMotionMeshes.txt",
+		"./SimpleGame/Data/VoidMotionMeshes.txt", "../../SimpleGame/Data/VoidMotionMeshes.txt"};
+	for (const char* path : motionPaths)
+		if (LoadMeshFile(path))
+			break;
 	return !m_Models.empty() || !m_Meshes.empty();
 }
 
@@ -558,7 +563,7 @@ bool ModelLibrary::LoadMeshFile(const char* path)
 		if (meshEntry.second.empty())
 			continue;
 		const bool preserveModelOrigin = meshEntry.first == "void_claw_left" ||
-			meshEntry.first == "void_claw_right" ||
+			meshEntry.first == "void_claw_right" || meshEntry.first.rfind("void_run_", 0) == 0 ||
 			meshEntry.first.rfind("VOID_Quillcaster", 0) == 0 ||
 			meshEntry.first.rfind("VOID_Shellbreaker", 0) == 0;
 		float minimumX = 1.0e9f;

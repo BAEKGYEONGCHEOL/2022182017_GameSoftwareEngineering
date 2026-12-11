@@ -6,7 +6,9 @@
 
 void Game::GenerateAsterion()
 {
+	m_VoidAssaultClusterRatio = 0.25f;
 	m_LevelVoidPopulationLimits = VoidPopulationLimits::PerKind(144, 72, 36);
+	m_Player = {-52.0f, -57.0f};
 	m_FirstLevelSize = 720;
 	const int half = m_FirstLevelSize / 2;
 	m_FirstLevelTiles.resize(m_FirstLevelSize * m_FirstLevelSize);
@@ -50,12 +52,7 @@ void Game::GenerateAsterion()
 	std::stable_sort(m_LevelInteriorProps.begin(), m_LevelInteriorProps.end(), byRow);
 	const WorldPoint records[] = {{-40.0f, 0.0f}, {0.0f, -34.0f}, {35.0f, 0.0f}, {0.0f, 58.0f}};
 	for (int i = 0; i < AsterionRecordCount; ++i)
-	{
 		m_StoryDocuments.push_back({records[i], i, false});
-		const WorldPoint body = {records[i].x + 2.0f, records[i].y};
-		m_LevelSurvivors.push_back({body, i, false, 0, 0.0f, 0.0f, 0.0f, 0.0f,
-			body, false, false, {1.0f, 0.0f}, -1});
-	}
 	const WorldPoint encounters[] = {{-24.0f, 0.0f}, {0.0f, -55.0f}, {56.0f, 0.0f},
 		{0.0f, 31.0f}, {80.0f, 32.0f}, {-80.0f, -30.0f}, {28.0f, 80.0f}, {0.0f, 72.0f}};
 	for (int i = 0; i < 8; ++i)
@@ -109,11 +106,29 @@ void Game::GenerateAsterion()
 			if (found != 2)
 				continue;
 			m_VoidPortals.emplace_back(center, size, size * 8, 12.0f, m_ModelLibrary);
+			m_VoidPortals.back().clusterId = clusterIndex;
 			for (const WorldPoint& point : satellites)
+			{
 				m_VoidPortals.emplace_back(point, 1, 8, 12.0f, m_ModelLibrary);
+				m_VoidPortals.back().clusterId = clusterIndex;
+			}
 			break;
 		}
 	}
+
+	// Casualties mark the records, the evacuation route, and the road checkpoints.
+	for (const WorldPoint& record : records)
+		StoryCorpsePlacement::Place(*this, {record.x + 2.0f, record.y}, {1.0f, -1.0f}, 0);
+	const WorldPoint evacuation[] = {{-47.0f, -55.0f}, {-45.0f, -52.0f},
+		{-40.0f, -47.0f}, {-35.0f, -43.0f}, {-28.0f, -38.0f},
+		{-20.0f, -28.0f}, {-12.0f, -21.0f}, {-4.0f, -14.0f}};
+	for (const WorldPoint& point : evacuation)
+		StoryCorpsePlacement::Place(*this, point, {0.5f, 1.0f}, 1);
+	const WorldPoint checkpoints[] = {{-82.0f, -18.0f}, {-78.0f, -14.0f},
+		{32.0f, -3.0f}, {39.0f, 2.0f}, {78.0f, 12.0f},
+		{83.0f, 17.0f}, {-3.0f, 44.0f}, {3.0f, 49.0f}};
+	for (const WorldPoint& point : checkpoints)
+		StoryCorpsePlacement::Place(*this, point, {-1.0f, 0.5f}, 5);
 }
 
 ShipLevelProfile Game::Level02AsterionProfile() const

@@ -88,6 +88,8 @@ struct Enemy
 	float healthBarUntil = 0.0f;
 	float hitFlashUntil = 0.0f;
 	bool joinedAssault = false;
+	int sourcePortal = -1;
+	float raidRemaining = 0.0f;
 	VoidKind kind = VoidKind::Quadruped;
 	float walkPoseTime = 0.0f;
 	float attackPoseTime = -1.0f;
@@ -260,6 +262,11 @@ class Game
 	void UpdateErebusReinforcements(float deltaSeconds);
 	void GenerateFirstLevel();
 	void GenerateAsterion();
+	class StoryCorpsePlacement
+	{
+	public:
+		static bool Place(Game& game, WorldPoint preferred, WorldPoint facing, int role);
+	};
 	void SwapGroundState(int ship);
 	int NearbyLandingPlanet() const;
 	bool IsFirstLevelConnected(const std::vector<int>& tiles) const;
@@ -438,6 +445,7 @@ class Game
 		float MeshScale() const;
 		bool IsHitBy(const WorldPoint& start, const WorldPoint& end) const;
 		static void UpdateAll(Game& game, float deltaSeconds, bool advancedComposition);
+		static void DispatchAssault(Game& game, float deltaSeconds);
 		void Damage(int amount, float now);
 
 		WorldPoint position;
@@ -448,6 +456,7 @@ class Game
 		float hitFlashUntil = 0.0f;
 		float rebuildRemaining = 0.0f;
 		unsigned int spawnWaves = 0;
+		int clusterId = -1;
 
 	  private:
 		float hitHalfWidth;
@@ -455,6 +464,9 @@ class Game
 	};
 	std::vector<VoidPortal> m_VoidPortals;
 	size_t m_NextVoidPortal = 0;
+	float m_VoidAssaultInterval = 30.0f;
+	float m_VoidAssaultClusterRatio = 0.25f;
+	float m_VoidAssaultTimer = 0.0f;
 	std::vector<NeutralNpc> m_NeutralNpcs;
 	std::vector<LevelSurvivor> m_TutorialSurvivors;
 	std::vector<Projectile> m_Projectiles;
@@ -484,6 +496,8 @@ class Game
 		bool visited = false;
 		int size = 0;
 		size_t nextPortal = 0;
+		float assaultTimer = 0.0f;
+		float assaultClusterRatio = 0.25f;
 		VoidGatheringRules gathering;
 		VoidPopulationLimits populationLimits;
 		std::vector<int> tiles;
