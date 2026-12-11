@@ -73,6 +73,8 @@ struct Obstacle
 	InteriorObjectType type;
 };
 
+enum class VoidKind { Quadruped, Heavy, Ranged };
+
 struct Enemy
 {
 	WorldPoint position;
@@ -86,6 +88,7 @@ struct Enemy
 	float healthBarUntil = 0.0f;
 	float hitFlashUntil = 0.0f;
 	bool joinedAssault = false;
+	VoidKind kind = VoidKind::Quadruped;
 };
 
 struct Projectile
@@ -254,6 +257,9 @@ class Game
 	void UpdateFirstLevel(float deltaSeconds);
 	void UpdateErebusReinforcements(float deltaSeconds);
 	void GenerateFirstLevel();
+	void GenerateAsterion();
+	void SwapGroundState(int ship);
+	int NearbyLandingPlanet() const;
 	bool IsFirstLevelConnected(const std::vector<int>& tiles) const;
 	bool IsFirstLevelWalkable(float x, float y) const;
 	bool IsFirstLevelAreaWalkable(float x, float y, float radius) const;
@@ -439,7 +445,24 @@ class Game
 	std::vector<WorldPoint> m_FirstLevelWallVisuals;
 	std::vector<StoryDocument> m_StoryDocuments;
 	static constexpr int ErebusRecordCount = 7;
+	static constexpr int AsterionRecordCount = 4;
 	std::vector<LevelSurvivor> m_LevelSurvivors;
+	struct GroundState
+	{
+		bool visited = false;
+		int size = 0;
+		size_t nextPortal = 0;
+		VoidGatheringRules gathering;
+		std::vector<int> tiles;
+		std::vector<InteriorPropPlacement> props;
+		std::vector<Enemy> enemies;
+		std::vector<VoidPortal> portals;
+		std::vector<LevelSurvivor> survivors;
+		std::vector<StoryDocument> documents;
+	};
+	GroundState m_GroundStates[6];
+	bool m_AsterionWitnessHeard = false;
+	bool m_AsterionRouteComplete = false;
 	struct ErebusReinforcementSite
 	{
 		WorldPoint positions[2];

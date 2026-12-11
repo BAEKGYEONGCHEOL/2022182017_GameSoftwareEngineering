@@ -42,6 +42,11 @@ bool ModelLibrary::Load()
 	for (const char* path : emergencePaths)
 		if (LoadMeshFile(path))
 			break;
+	const char* elitePaths[] = {"./Data/VoidEliteMeshes.txt",
+		"./SimpleGame/Data/VoidEliteMeshes.txt", "../../SimpleGame/Data/VoidEliteMeshes.txt"};
+	for (const char* path : elitePaths)
+		if (LoadMeshFile(path))
+			break;
 	return !m_Models.empty() || !m_Meshes.empty();
 }
 

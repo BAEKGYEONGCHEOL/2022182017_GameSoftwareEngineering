@@ -6,6 +6,27 @@ import bpy
 import generate_blender_pack as kit
 
 
+def walk_action(rig, name, heavy):
+    duration = 36 if heavy else 24
+    frames = {}
+    for step in range(9):
+        phase = math.tau * (step % 8) / 8
+        sway = math.sin(phase)
+        frames[1 + round(step * duration / 8)] = pose = {
+            'body': {'rot': (2 * math.sin(2 * phase), 3 * sway, 0)},
+            'head': {'rot': (-2 * math.sin(2 * phase), -2 * sway, 0)},
+            'tail': {'rot': (0, 0, 9 * sway)},
+        }
+        for side, sign in (('L', 1), ('R', -1)):
+            pose[f'upper.{side}'] = {'rot': (sign * 12 * sway, 0, 0)}
+            pose[f'fore.{side}'] = {'rot': (-7 + sign * 6 * sway, 0, 0)}
+            for row in range(2 if heavy else 1):
+                stride = sign * (-1 if row else 1) * sway
+                pose[f'leg_{row}.{side}'] = {'rot': ((18 if heavy else 27) * stride, 0, 0)}
+                pose[f'shin_{row}.{side}'] = {'rot': (22 * max(0, stride), 0, 0)}
+    return kit.action(rig, name + '_Walk_Loop', frames, loop=True)
+
+
 def build(name, heavy):
     collection = kit.coll(name)
     z = 1.42 if heavy else 1.86
@@ -81,7 +102,7 @@ def build(name, heavy):
         poses[frame] = pose
     clip = kit.action(rig, name + ('_HookSweep' if heavy else '_Spit'), poses)
     clip.pose_markers.new('MeleeImpact' if heavy else 'ProjectileRelease').frame = strike
-    rig.animation_data.action = clip
+    rig.animation_data.action = walk_action(rig, name, heavy)
     return rig
 
 
@@ -94,12 +115,14 @@ def main():
     ranged.location.x = -2.8
     heavy.location.x = 2.8
     scene = bpy.context.scene
-    scene.frame_start, scene.frame_end = 1, 30
+    scene.frame_start, scene.frame_end = 1, 37
     scene.render.fps = 30
     scene.unit_settings.system = 'METRIC'
     for rig in (ranged, heavy):
-        assert rig.animation_data.action.pose_markers
+        assert rig.animation_data.action['loop']
         assert bpy.data.objects[rig.name].type == 'ARMATURE'
+    assert bpy.data.actions['VOID_Quillcaster_Spit'].pose_markers
+    assert bpy.data.actions['VOID_Shellbreaker_HookSweep'].pose_markers
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(
         filepath=str(kit.ROOT + '/Libraries/Void_EliteCreatures.blend'), compress=True)

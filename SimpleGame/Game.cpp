@@ -207,6 +207,7 @@ const WorldPoint TutorialPersonalShipDockPosition = {-28.0f, -28.0f};
 const WorldPoint FirstLevelPersonalShipDockPosition = {-57.0f, -57.0f};
 const WorldPoint TutorialPersonalShipCockpitPosition = {-28.0f, -25.0f};
 const WorldPoint FirstLevelPersonalShipCockpitPosition = {-57.0f, -54.0f};
+const WorldPoint AsterionWitnessPosition = {0.0f, 16.0f};
 const WorldPoint NoctisSpacePosition = {-650.0f, 300.0f};
 const WorldPoint ErebusSpacePosition = {-950.0f, 1600.0f};
 const WorldPoint StationSpacePosition = {550.0f, 3250.0f};
@@ -359,7 +360,8 @@ std::string JsonString(const std::wstring& value)
 enum ProjectileOwnerType
 {
 	ProjectileOwnerPlayer,
-	ProjectileOwnerSurvivor
+	ProjectileOwnerSurvivor,
+	ProjectileOwnerVoid
 };
 
 enum MuzzleFlashType
@@ -640,6 +642,11 @@ void DrawProjectileVisual(const ModelLibrary& modelLibrary,
 	float x,
 	float y)
 {
+	if (projectile.ownerType == ProjectileOwnerVoid)
+	{
+		renderer->DrawEllipse(x, y, 11.0f, 8.0f, 0.84f, 0.25f, 1.0f, 1.0f);
+		return;
+	}
 	const float movementAngle = std::atan2(projectile.velocity.y, projectile.velocity.x);
 	const float modelRotation = movementAngle + ModelForwardAxisCorrection;
 
@@ -680,6 +687,10 @@ Game::~Game()
 
 void Game::Reset()
 {
+	for (GroundState& state : m_GroundStates)
+		state = {};
+	m_AsterionWitnessHeard = false;
+	m_AsterionRouteComplete = false;
 	m_Mode = OnFoot;
 	m_LevelVoidGatheringRules = {};
 	m_Quest = FindCore;
@@ -842,7 +853,10 @@ void Game::Reset()
 	m_Quest = ExploreErebus;
 	m_ShipPosition = FixedShipPosition(m_CurrentShip);
 	m_PreviousShipPosition = m_ShipPosition;
+	SwapGroundState(0);
+	m_GroundStates[0].visited = true;
 	GenerateFirstLevel();
+	m_GroundStates[1].visited = true;
 	SetMessage(L"에레보스 행성 착륙 완료. 외곽 도시를 탐색하십시오.", 5.0f);
 }
 
@@ -1003,6 +1017,12 @@ void Game::Update(float deltaSeconds)
 	deltaSeconds = Clamp(deltaSeconds, 0.0f, 0.05f);
 	if (m_KeyPressed[27])
 		m_Paused = !m_Paused;
+	if (!m_Paused && m_Mode == Complete && m_CurrentShip == 4 &&
+		(m_KeyPressed['e'] || m_KeyPressed['E']))
+	{
+		BeginPersonalShipTravel(3);
+		return;
+	}
 	if (m_Mode == Complete && (m_KeyPressed['r'] || m_KeyPressed['R']))
 	{
 		Reset();
@@ -1085,26 +1105,45 @@ void Game::Update(float deltaSeconds)
 				m_PreviousShipPosition = m_ShipPosition;
 				m_ShipVelocity = {0.0f, 0.0f};
 
-				if (m_CurrentShip == 1 && m_Quest == FlyToSignal)
+				if (m_CurrentShip == 1 || m_CurrentShip == 3)
 				{
 					m_Mode = FirstLevel;
 					m_Quest = ExploreErebus;
-					GenerateFirstLevel();
+					if (m_GroundStates[m_CurrentShip].visited)
+						SwapGroundState(m_CurrentShip);
+					else if (m_CurrentShip == 1)
+						GenerateFirstLevel();
+					else
+						GenerateAsterion();
+					m_GroundStates[m_CurrentShip].visited = true;
+					m_Player = {-52.0f, -57.0f};
+					RebuildMonitoringMapCache();
 					m_LevelWeaponCollected = true;
-					SetMessage(L"에레보스 행성 착륙 완료. 외곽 도시를 탐색하십시오.", 5.0f);
+					SetMessage(std::wstring(FixedShipName(m_CurrentShip)) + L" 착륙 완료.", 5.0f);
 				}
-				else if (m_CurrentShip == 3 && m_Quest == FlyToAsterion)
+				else if (m_CurrentShip == 4 && m_AsterionRouteComplete)
 				{
 					m_Mode = Complete;
-					SetMessage(L"아스테리온에 도착했습니다. 지상 구역은 준비 중입니다.", 6.0f);
+					SetMessage(L"베스퍼 착륙 완료. 지상 구역은 준비 중입니다.", 6.0f);
 				}
 				else if (m_CurrentShip == 0 && m_Quest == ReturnToNoctis)
 				{
 					m_Mode = OnFoot;
+					SwapGroundState(0);
 					m_LevelVoidGatheringRules = {};
 					m_Quest = BoardPersonalShipToStation;
 					m_Player = {-23.0f, -28.0f};
 					SetMessage(L"노크티스 착륙장으로 귀환했습니다. 개인 우주선으로 은하계의 중심 폐허 행성 항로를 선택하십시오.", 5.0f);
+				}
+				else if (m_CurrentShip == 0)
+				{
+					m_Mode = OnFoot;
+					SwapGroundState(0);
+					m_GroundStates[0].visited = true;
+					m_Player = {-23.0f, -28.0f};
+					m_Quest = m_NoctisSystemsOnline ? BoardPersonalShipToErebus :
+						m_CoreRecovered ? ActivateNoctisSystems : FindCore;
+					RebuildMonitoringMapCache();
 				}
 				else if (m_CurrentShip == 2 && m_Quest == FlyToStation)
 				{
@@ -1182,6 +1221,36 @@ const wchar_t* Game::FixedShipName(int shipIndex) const
 
 void Game::InteractWithErebus()
 {
+	if (m_CurrentShip == 3)
+	{
+		const wchar_t* records[] = {
+			L"대피 명단: 봉쇄가 시작된 날, 구조선은 환자 대신 군 수송 화물을 실었다.",
+			L"진료 일지: 채굴 구역이 확장된 뒤 보라색 조직이 배수로를 타고 병동까지 닿았다.",
+			L"현장 영상 기록: 인간 정찰대가 먼저 경계 표식을 철거하고 둥지에 진입했다.",
+			L"송신기 메모: 민간 증언과 원본 영상의 사본을 베스퍼 관제소로 보냈다."};
+		static_assert(sizeof(records) / sizeof(records[0]) == AsterionRecordCount,
+			"Every Asterion record needs text");
+		for (StoryDocument& document : m_StoryDocuments)
+			if (IsNear(document.position, 1.6f))
+			{
+				document.read = true;
+				SetDialogue(records[document.documentId], document.position, 8.0f);
+				return;
+			}
+		if (IsNear(AsterionWitnessPosition, 2.0f))
+		{
+			m_AsterionWitnessHeard = true;
+			SetDialogue(L"공허종 증언자: 너희는 경계 너머를 빈 땅이라 불렀다. 그곳에는 우리 새끼들이 있었다.",
+				AsterionWitnessPosition, 8.0f);
+			return;
+		}
+		if (IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
+		{
+			m_AsterionRouteComplete |= AllStoryDocumentsRead() && m_AsterionWitnessHeard;
+			BeginPersonalShipTravel(m_AsterionRouteComplete ? 4 : 1);
+		}
+		return;
+	}
 	for (auto& document : m_StoryDocuments)
 	{
 		if (!IsNear(document.position, 1.6f))
@@ -1217,6 +1286,10 @@ void Game::InteractWithErebus()
 
 void Game::BeginPersonalShipTravel(int destinationShip)
 {
+	SwapGroundState(m_CurrentShip);
+	m_GroundStates[m_CurrentShip].visited = true;
+	m_Projectiles.clear();
+	m_ExperienceOrbs.clear();
 	m_TravelDestinationShip = destinationShip;
 	m_ShipPosition = FixedShipPosition(m_CurrentShip);
 	m_PreviousShipPosition = m_ShipPosition;
@@ -1224,6 +1297,40 @@ void Game::BeginPersonalShipTravel(int destinationShip)
 	m_ShipAngle = ShipUpHeading;
 	m_Mode = ShipControl;
 	SetMessage(L"개인 우주선 출항. 방향키로 조종하고 목적지 근처에서 E를 누르십시오.", 5.0f);
+}
+
+void Game::SwapGroundState(int ship)
+{
+	auto& state = m_GroundStates[ship];
+	std::swap(state.size, m_FirstLevelSize);
+	std::swap(state.nextPortal, m_NextVoidPortal);
+	std::swap(state.gathering, m_LevelVoidGatheringRules);
+	state.tiles.swap(m_FirstLevelTiles);
+	state.props.swap(m_LevelInteriorProps);
+	state.enemies.swap(m_Enemies);
+	state.portals.swap(m_VoidPortals);
+	state.survivors.swap(m_LevelSurvivors);
+	state.documents.swap(m_StoryDocuments);
+}
+
+int Game::NearbyLandingPlanet() const
+{
+	int nearest = -1;
+	float closest = 1.0e9f;
+	for (int ship = 0; ship < 6; ++ship)
+	{
+		if (ship != m_TravelDestinationShip && !m_GroundStates[ship].visited &&
+			!(ship == 4 && m_AsterionRouteComplete))
+			continue;
+		const WorldPoint point = FixedShipPosition(ship);
+		const float distance = Length(point.x - m_ShipPosition.x, point.y - m_ShipPosition.y);
+		if (distance < closest && distance <= PlanetVisualRadiusInWorld(ship))
+		{
+			nearest = ship;
+			closest = distance;
+		}
+	}
+	return nearest;
 }
 
 void Game::CreateVoidPortals()
@@ -1424,7 +1531,9 @@ public:
 					1.0f, npc.confused ? 0.22f : 1.0f, npc.confused ? 0.22f : 1.0f);
 		for (const Enemy& enemy : game.m_Enemies)
 			if (enemy.active && enemy.health > 0)
-				silhouette(enemy.position, "void_quadruped", 17.0f, yaw(enemy.facingDirection),
+				silhouette(enemy.position, enemy.kind == VoidKind::Heavy ? "VOID_Shellbreaker" :
+					enemy.kind == VoidKind::Ranged ? "VOID_Quillcaster" : "void_quadruped",
+					enemy.kind == VoidKind::Quadruped ? 17.0f : 19.0f, yaw(enemy.facingDirection),
 					0.78f, 0.34f, 1.0f);
 		for (const VoidPortal& portal : game.m_VoidPortals)
 			if (portal.health > 0)
@@ -1497,7 +1606,8 @@ void Game::DrawWorldHealthBars()
 			m_ModelLibrary.GetGroundedMeshHeight(portal.MeshName(), 1.0f),
 			portal.health, portal.size * 8.0f, portal.healthBarUntil, 0.52f, 0.18f, 0.76f);
 	for (const Enemy& enemy : m_Enemies)
-		draw(enemy.position, 43.0f, enemy.health, m_Mode == FirstLevel ? 3.0f : 2.0f,
+		draw(enemy.position, 43.0f, enemy.health, enemy.kind == VoidKind::Heavy ? 10.0f :
+			enemy.kind == VoidKind::Ranged ? 5.0f : m_Mode == FirstLevel ? 3.0f : 2.0f,
 			enemy.healthBarUntil, 0.85f, 0.67f, 1.0f);
 	if (m_Mode == OnFoot)
 		for (const NeutralNpc& npc : m_NeutralNpcs)
@@ -1622,6 +1732,16 @@ public:
 						game.m_TotalTime, 1.0f, 0.42f, 0.88f);
 					const float attack = enemy.attackCooldown >= 0.62f
 						? Clamp((0.9f - enemy.attackCooldown) / 0.28f, 0.001f, 1.0f) : 0.0f;
+					if (enemy.kind != VoidKind::Quadruped)
+					{
+						const auto foot = game.WorldToScreen(enemy.position.x, enemy.position.y);
+						const float yaw = QuantizeMeshFacing(std::atan2(enemy.facingDirection.y,
+							enemy.facingDirection.x) + ModelForwardAxisCorrection);
+						game.m_ModelLibrary.DrawMesh(game.m_Renderer,
+							enemy.kind == VoidKind::Heavy ? "VOID_Shellbreaker" : "VOID_Quillcaster",
+							foot.x, foot.y, 19.0f, yaw, 0.0f, enemy.health > 0 ? 1.0f : 0.25f);
+						return;
+					}
 					game.DrawCharacter(enemy.position, 0.62f, 0.08f, 0.72f, true,
 						enemy.facingDirection, enemy.moving, enemy.health <= 0, attack);
 				});
@@ -1722,7 +1842,7 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 			(awaitingGathering ? gathering.patrolDetectionRadius : detectionRadius);
 		if (hasCombatTarget && targetType == 1)
 			survivors[targetIndex].FleeFrom(enemy.position, game.m_TotalTime);
-		float movementSpeed = 1.15f;
+		float movementSpeed = enemy.kind == VoidKind::Heavy ? 0.8f : 1.15f;
 		if (!hasCombatTarget)
 		{
 			enemy.wanderPhase += deltaSeconds * 0.42f;
@@ -1735,7 +1855,19 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 		float dx = target.x - enemy.position.x;
 		float dy = target.y - enemy.position.y;
 		float distance = Length(dx, dy);
-		if (distance > 0.65f)
+		const float attackRange = hasCombatTarget && enemy.kind == VoidKind::Ranged ? 8.0f :
+			enemy.kind == VoidKind::Heavy ? 1.0f : 0.65f;
+		if (hasCombatTarget && enemy.kind == VoidKind::Ranged && distance <= attackRange &&
+			distance > 0.001f && enemy.attackCooldown <= 0.0f)
+		{
+			enemy.facingDirection = {dx / distance, dy / distance};
+			game.m_Projectiles.push_back({enemy.position, enemy.position,
+				{dx / distance * 7.0f, dy / distance * 7.0f}, 2.0f, 0.0f, 9.0f,
+				12, false, ProjectileOwnerVoid, -1});
+			enemy.attackCooldown = 1.6f;
+			continue;
+		}
+		if (distance > attackRange)
 		{
 			enemy.facingDirection = {dx / distance, dy / distance};
 			enemy.moving = true;
@@ -1768,13 +1900,13 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 			}
 			enemy.moving = enemy.position.x != previous.x || enemy.position.y != previous.y;
 		}
-		else if (hasCombatTarget && enemy.attackCooldown <= 0.0f)
+		else if (hasCombatTarget && enemy.kind != VoidKind::Ranged && enemy.attackCooldown <= 0.0f)
 		{
 			if (targetType == 0)
 			{
 				if (game.m_DamageCooldown > 0.0f || game.m_DodgeTimer > 0.0f)
 					continue;
-				game.m_PlayerHealth -= 18.0f;
+				game.m_PlayerHealth -= enemy.kind == VoidKind::Heavy ? 30.0f : 18.0f;
 				game.m_PlayerHitFlashUntil = game.m_TotalTime + HitFlashDuration;
 				game.m_DamageCooldown = 0.8f;
 				game.SetMessage(L"공허종과 접촉했습니다. 계속 움직이십시오.", 1.4f);
@@ -2234,6 +2366,21 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			!CanMoveTo(projectile.position.x, projectile.position.y, 0.08f))
 			remove = true;
 
+		if (!remove && projectile.ownerType == ProjectileOwnerVoid)
+		{
+			if (m_PlayerHealth > 0.0f && DistanceToSegment(m_Player,
+					projectile.previousPosition, projectile.position) < 0.5f)
+			{
+				if (m_DamageCooldown <= 0.0f && m_DodgeTimer <= 0.0f)
+				{
+					m_PlayerHealth -= projectile.damage;
+					m_PlayerHitFlashUntil = m_TotalTime + HitFlashDuration;
+					m_DamageCooldown = 0.35f;
+				}
+				remove = true;
+			}
+		}
+
 		if (!remove && (projectile.ownerType == ProjectileOwnerPlayer ||
 			projectile.ownerType == ProjectileOwnerSurvivor))
 		{
@@ -2306,7 +2453,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				}
 
 				const bool wasHostile = survivor.confused;
-				const bool killedFriendly = m_Mode == FirstLevel && !wasHostile &&
+				const bool killedFriendly = m_Mode == FirstLevel && m_CurrentShip == 1 && !wasHostile &&
 					projectile.damage >= survivor.health && m_ErebusFriendlyKills < 20;
 				survivor.health -= projectile.damage;
 				survivor.healthBarUntil = m_TotalTime + 3.0f;
@@ -2684,7 +2831,7 @@ void Game::HandleInteraction()
 		SetMessage(L"노크티스 전력 복구 완료. 착륙장의 개인 우주선으로 돌아가 에레보스로 출항하십시오.", 5.0f);
 		return;
 	}
-	if (m_Quest == BoardPersonalShipToErebus &&
+	if ((m_Quest == BoardPersonalShipToErebus || m_GroundStates[1].visited) &&
 		IsNear(TutorialPersonalShipCockpitPosition, 1.6f))
 	{
 		m_Quest = FlyToSignal;
@@ -2744,12 +2891,10 @@ void Game::UpdateShip(float deltaSeconds)
 	if (SpaceAsteroidsEnabled)
 		UpdateAsteroids(deltaSeconds);
 
-	const WorldPoint destination = FixedShipPosition(m_TravelDestinationShip);
-	float destinationDistance =
-		Length(m_ShipPosition.x - destination.x, m_ShipPosition.y - destination.y);
-	if ((m_KeyPressed['e'] || m_KeyPressed['E']) &&
-		destinationDistance <= PlanetVisualRadiusInWorld(m_TravelDestinationShip))
+	const int landing = NearbyLandingPlanet();
+	if ((m_KeyPressed['e'] || m_KeyPressed['E']) && landing >= 0)
 	{
+		m_TravelDestinationShip = landing;
 		m_Mode = Transition;
 		m_TransitionTimer = 0.0f;
 	}
@@ -2870,7 +3015,7 @@ bool Game::AllEnemiesDefeated() const
 
 bool Game::AllStoryDocumentsRead() const
 {
-	if (m_StoryDocuments.size() != ErebusRecordCount)
+	if (m_StoryDocuments.size() != (m_CurrentShip == 3 ? AsterionRecordCount : ErebusRecordCount))
 		return false;
 	for (size_t documentIndex = 0; documentIndex < m_StoryDocuments.size(); ++documentIndex)
 		if (!m_StoryDocuments[documentIndex].read)
@@ -2910,11 +3055,20 @@ ScreenPoint Game::WorldToScreen(float x, float y, float height) const
 
 std::wstring Game::ObjectiveText() const
 {
+	if (m_Mode == ShipControl || m_Mode == Transition)
+		return std::wstring(L"항로 목표 · ") + FixedShipName(m_TravelDestinationShip);
+	if (m_Mode == Complete)
+		if (m_CurrentShip == 4)
+			return L"베스퍼 착륙 완료 · 지상 구역 준비 중";
 	if (m_Mode == Complete)
 		return m_CurrentShip == 3 ? L"아스테리온 도착 · 지상 구역 준비 중"
 			: L"은하계의 중심 폐허 행성 착륙: 다음 장으로 이어지는 항로를 확보했습니다";
 	if (m_Mode == FirstLevel)
 	{
+		if (m_CurrentShip == 3)
+			return AllStoryDocumentsRead() && m_AsterionWitnessHeard ?
+				L"아스테리온 · 개인 우주선에서 베스퍼로 출항 [E]" :
+				L"아스테리온 · 침략 기록과 공허종 증언을 조사하십시오";
 		if (AllStoryDocumentsRead())
 			return L"에레보스: 개인 우주선에서 아스테리온으로 출항하십시오 [E]";
 		return L"에레보스: 현장 자료를 조사하십시오 [E]";
@@ -2974,12 +3128,20 @@ std::string Game::BuildMonitoringJson() const
 	{
 		case ShipControl: modeName = "ship_control"; break;
 		case Transition: modeName = "transition"; break;
-		case FirstLevel: modeName = "erebus_level_1"; break;
+		case FirstLevel: modeName = m_CurrentShip == 3 ? "asterion_level_2" : "erebus_level_1"; break;
 		case Complete: modeName = "complete"; break;
 		default: break;
 	}
-	const char* currentRegion = m_CurrentShip == 2 ? "station" : (m_CurrentShip == 1 ? "erebus" : "noctis");
-	const bool erebusGenerated = !m_FirstLevelTiles.empty();
+	const char* currentRegion = m_CurrentShip == 4 ? "vesper" : m_CurrentShip == 3 ? "asterion" :
+		m_CurrentShip == 2 ? "station" : m_CurrentShip == 1 ? "erebus" : "noctis";
+	const bool erebusActive = m_Mode == FirstLevel && m_CurrentShip == 1;
+	const bool asterionActive = m_Mode == FirstLevel && m_CurrentShip == 3;
+	const bool erebusGenerated = m_GroundStates[1].visited;
+	const auto& erebusNpcs = erebusActive ? m_LevelSurvivors : m_GroundStates[1].survivors;
+	const auto& erebusEnemies = erebusActive ? m_Enemies : m_GroundStates[1].enemies;
+	const auto& asterionNpcs = asterionActive ? m_LevelSurvivors : m_GroundStates[3].survivors;
+	const auto& asterionEnemies = asterionActive ? m_Enemies : m_GroundStates[3].enemies;
+	const int erebusSize = erebusActive ? m_FirstLevelSize : m_GroundStates[1].size;
 
 	int noctisNpcAlive = 0;
 	for (size_t index = 0; index < m_TutorialSurvivors.size(); ++index)
@@ -2991,21 +3153,16 @@ std::string Game::BuildMonitoringJson() const
 	const int noctisNpcTotal =
 		static_cast<int>(m_TutorialSurvivors.size() + m_NeutralNpcs.size());
 
-	int erebusNpcAlive = 0;
-	for (size_t index = 0; index < m_LevelSurvivors.size(); ++index)
-		if (m_LevelSurvivors[index].health > 0.0f)
-			++erebusNpcAlive;
-	const int erebusNpcTotal = static_cast<int>(m_LevelSurvivors.size());
-
-	int activeMobCount = 0;
-	for (size_t index = 0; index < m_Enemies.size(); ++index)
-		if (m_Enemies[index].health > 0)
-			++activeMobCount;
-	const int currentMobTotal = static_cast<int>(m_Enemies.size());
-	const int noctisMobAlive = erebusGenerated ? 0 : activeMobCount;
-	const int noctisMobTotal = 4;
-	const int erebusMobAlive = erebusGenerated ? activeMobCount : 0;
-	const int erebusMobTotal = erebusGenerated ? currentMobTotal : 0;
+	const auto living = [](const auto& actors) {
+		return std::count_if(actors.begin(), actors.end(), [](const auto& actor) { return actor.health > 0; });
+	};
+	const auto& noctisEnemies = m_Mode == OnFoot ? m_Enemies : m_GroundStates[0].enemies;
+	const auto noctisMobAlive = living(noctisEnemies);
+	const auto noctisMobTotal = noctisEnemies.size();
+	const auto erebusNpcAlive = living(erebusNpcs);
+	const auto erebusNpcTotal = erebusNpcs.size();
+	const auto erebusMobAlive = living(erebusEnemies);
+	const auto erebusMobTotal = erebusEnemies.size();
 
 	const std::string noctisStatus = m_CurrentShip == 0
 		? (m_CoreRecovered ? "current_secured" : "current_emergency")
@@ -3037,13 +3194,21 @@ std::string Game::BuildMonitoringJson() const
 		 << ",\"atmosphere\":{\"profile\":\"contested_refugee_ship\",\"fear\":88,\"contamination\":73,\"power\":"
 		 << (m_ErebusSystemsOnline ? 68 : 19) << "}"
 		 << ",\"mapAvailable\":" << (erebusGenerated ? "true" : "false")
-		 << ",\"bounds\":{\"minX\":" << -m_FirstLevelSize / 2
-		 << ",\"maxX\":" << m_FirstLevelSize / 2 - 1
-		 << ",\"minY\":" << -m_FirstLevelSize / 2
-		 << ",\"maxY\":" << m_FirstLevelSize / 2 - 1 << "}},";
+		 << ",\"bounds\":{\"minX\":" << -erebusSize / 2
+		 << ",\"maxX\":" << erebusSize / 2 - 1
+		 << ",\"minY\":" << -erebusSize / 2
+		 << ",\"maxY\":" << erebusSize / 2 - 1 << "}},";
 	const ShipLevelProfile remoteShipProfiles[] = {
 		Level02AsterionProfile(), Level03VesperProfile(), Level04HeliosProfile()};
-	for (int profileIndex = 0; profileIndex < 3; ++profileIndex)
+	json << "{\"id\":\"asterion\",\"name\":" << JsonString(L"잠식된 거대 행성 아스테리온")
+		<< ",\"status\":" << JsonString(asterionActive ? "current_contested" :
+			m_GroundStates[3].visited ? "contested" : "unvisited")
+		<< ",\"npcAlive\":" << living(asterionNpcs) << ",\"npcTotal\":" << asterionNpcs.size()
+		<< ",\"mobAlive\":" << living(asterionEnemies) << ",\"mobTotal\":" << asterionEnemies.size()
+		<< ",\"atmosphere\":{\"profile\":\"quarantine_silence\",\"fear\":79,\"contamination\":61,\"power\":46}"
+		<< ",\"mapAvailable\":" << (m_GroundStates[3].visited ? "true" : "false")
+		<< ",\"bounds\":{\"minX\":-360,\"maxX\":359,\"minY\":-360,\"maxY\":359}},";
+	for (int profileIndex = 1; profileIndex < 3; ++profileIndex)
 	{
 		const ShipLevelProfile& profile = remoteShipProfiles[profileIndex];
 		json << "{\"id\":" << JsonString(profile.id) << ",\"name\":" << JsonString(profile.name)
@@ -3106,16 +3271,20 @@ std::string Game::BuildMonitoringJson() const
 		appendNpc("noctis_crew_" + std::to_string(index), name, "noctis",
 			npc.dead || npc.health <= 0.0f ? "dead" : "stable", npc.health, 3.0f, 0.0f, false, -1, npc.position);
 	}
-	for (size_t index = 0; index < m_LevelSurvivors.size(); ++index)
-	{
-		const LevelSurvivor& npc = m_LevelSurvivors[index];
-		const char* state = npc.health <= 0.0f
-			? "dead"
-			: (npc.confused ? "panic" : (npc.fear >= 0.60f ? "frightened" : "stable"));
-		appendNpc("erebus_survivor_" + std::to_string(index),
-			SurvivorRoleName(npc.pattern), "erebus", state, npc.health, 3.0f, npc.fear, npc.armed, npc.squadId, npc.position);
-	}
-	for (int shipIndex = 0; shipIndex < 3; ++shipIndex)
+	auto appendSurvivors = [&](const std::vector<LevelSurvivor>& survivors, const char* region) {
+		for (size_t index = 0; index < survivors.size(); ++index)
+		{
+			const LevelSurvivor& npc = survivors[index];
+			const char* state = npc.health <= 0.0f
+				? "dead"
+				: (npc.confused ? "panic" : (npc.fear >= 0.60f ? "frightened" : "stable"));
+			appendNpc(std::string(region) + "_survivor_" + std::to_string(index),
+				SurvivorRoleName(npc.pattern), region, state, npc.health, 3.0f, npc.fear, npc.armed, npc.squadId, npc.position);
+		}
+	};
+	appendSurvivors(erebusNpcs, "erebus");
+	appendSurvivors(asterionNpcs, "asterion");
+	for (int shipIndex = 1; shipIndex < 3; ++shipIndex)
 	{
 		const ShipLevelProfile& profile = remoteShipProfiles[shipIndex];
 		for (int npcIndex = 0; npcIndex < 20; ++npcIndex)
@@ -3143,19 +3312,24 @@ std::string Game::BuildMonitoringJson() const
 	}
 	json << "],\"mobs\":[";
 	bool firstMob = true;
-	for (size_t index = 0; index < m_Enemies.size(); ++index)
-	{
-		const Enemy& enemy = m_Enemies[index];
-		if (enemy.health <= 0)
-			continue;
-		if (!firstMob)
-			json << ',';
-		firstMob = false;
-		json << "{\"id\":" << JsonString(std::string(erebusGenerated ? "erebus_void_" : "noctis_void_") + std::to_string(index))
-			 << ",\"region\":" << JsonString(erebusGenerated ? "erebus" : "noctis")
-			 << ",\"health\":" << enemy.health << ",\"maxHealth\":" << (erebusGenerated ? 3 : 2)
-			 << ",\"position\":{\"x\":" << enemy.position.x << ",\"y\":" << enemy.position.y << "}}";
-	}
+	auto appendMobs = [&](const std::vector<Enemy>& enemies, const char* region, int defaultHealth) {
+		for (size_t index = 0; index < enemies.size(); ++index)
+		{
+			const Enemy& enemy = enemies[index];
+			if (enemy.health <= 0)
+				continue;
+			if (!firstMob)
+				json << ',';
+			firstMob = false;
+			json << "{\"id\":" << JsonString((std::string(region) + "_void_") + std::to_string(index))
+				 << ",\"region\":" << JsonString(region)
+				 << ",\"health\":" << enemy.health << ",\"maxHealth\":" << (enemy.kind == VoidKind::Heavy ? 10 : enemy.kind == VoidKind::Ranged ? 5 : defaultHealth)
+				 << ",\"position\":{\"x\":" << enemy.position.x << ",\"y\":" << enemy.position.y << "}}";
+		}
+	};
+	appendMobs(noctisEnemies, "noctis", 2);
+	appendMobs(erebusEnemies, "erebus", 3);
+	appendMobs(asterionEnemies, "asterion", 3);
 	json << "],\"objects\":[";
 	bool firstObject = true;
 	auto appendObject = [&json, &firstObject](const std::string& id,
@@ -3180,6 +3354,21 @@ std::string Game::BuildMonitoringJson() const
 		appendObject("noctis_signal", L"구조 신호 단말", "noctis", "terminal", SignalPosition);
 	appendObject("noctis_power_relay", L"전력 중계소 입구", "noctis", "power_relay", NoctisRelayEntrance);
 	appendObject("noctis_personal_ship", L"개인 우주선", "noctis", "ship", TutorialPersonalShipDockPosition);
+	for (int ship : {1, 3})
+	{
+		if (!m_GroundStates[ship].visited)
+			continue;
+		const char* region = ship == 1 ? "erebus" : "asterion";
+		const auto& documents = m_Mode == FirstLevel && m_CurrentShip == ship ?
+			m_StoryDocuments : m_GroundStates[ship].documents;
+		for (const StoryDocument& document : documents)
+			appendObject(std::string(region) + "_record_" + std::to_string(document.documentId),
+				L"현장 기록", region, "document", document.position);
+		appendObject(std::string(region) + "_personal_ship", L"개인 우주선", region, "ship",
+			FirstLevelPersonalShipDockPosition);
+	}
+	if (m_GroundStates[3].visited)
+		appendObject("asterion_witness", L"공허종 증언자", "asterion", "terminal", AsterionWitnessPosition);
 	json << "]}";
 	return json.str();
 }
@@ -3210,19 +3399,25 @@ std::string Game::BuildMonitoringMapJson() const
 		}
 	}
 	json << "],\"erebus\":[";
-	firstTerrainTile = true;
-	const int half = m_FirstLevelSize / 2;
-	// Summarize the large ground grid in 8-tile blocks for the dashboard.
-	if (!m_FirstLevelTiles.empty())
-		for (int y = 0; y < m_FirstLevelSize; y += 8)
-			for (int x = 0; x < m_FirstLevelSize; x += 8)
+	for (int ship : {1, 3})
+	{
+		if (ship == 3)
+			json << "],\"asterion\":[";
+		firstTerrainTile = true;
+		const bool active = m_Mode == FirstLevel && m_CurrentShip == ship;
+		const auto& tiles = active ? m_FirstLevelTiles : m_GroundStates[ship].tiles;
+		const int size = active ? m_FirstLevelSize : m_GroundStates[ship].size;
+		const int half = size / 2;
+		for (int y = 0; y < size; y += 8)
+			for (int x = 0; x < size; x += 8)
 			{
 				if (!firstTerrainTile)
 					json << ',';
 				firstTerrainTile = false;
 				json << '[' << x - half + 3.5f << ',' << y - half + 3.5f << ','
-					 << m_FirstLevelTiles[(y + 4) * m_FirstLevelSize + x + 4] << ",8]";
+					<< tiles[(y + 4) * size + x + 4] << ",8]";
 			}
+	}
 	json << "]}}";
 	return json.str();
 }
@@ -3257,28 +3452,23 @@ std::wstring Game::InteractionText() const
 {
 	if (m_Mode == ShipControl)
 	{
-		const WorldPoint destination = FixedShipPosition(m_TravelDestinationShip);
-		float distance = Length(
-			m_ShipPosition.x - destination.x, m_ShipPosition.y - destination.y);
-		if (distance > PlanetVisualRadiusInWorld(m_TravelDestinationShip))
+		const int landing = NearbyLandingPlanet();
+		if (landing < 0)
 			return L"";
-		if (m_Quest == FlyToSignal)
-			return L"[E] 구조 신호에 진입";
-		if (m_TravelDestinationShip == 0)
-			return L"[E] 노크티스에 착륙";
-		if (m_TravelDestinationShip == 2)
-			return L"[E] 은하계의 중심 폐허 행성에 착륙";
-		if (m_TravelDestinationShip == 3)
-			return L"[E] 아스테리온에 도착";
-		return L"[E] 에레보스에 착륙";
+		return std::wstring(L"[E] 착륙 · ") + FixedShipName(landing);
 	}
 	if (m_Mode == FirstLevel)
 	{
+		if (m_CurrentShip == 3 && IsNear(AsterionWitnessPosition, 2.0f))
+			return L"[E] 공허종 증언 듣기";
 		for (const auto& document : m_StoryDocuments)
 			if (IsNear(document.position, 1.6f))
 				return L"[E] 현장 자료 읽기";
+		if (m_CurrentShip == 3 && IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
+			return AllStoryDocumentsRead() && m_AsterionWitnessHeard ?
+				L"[E] 베스퍼로 출항" : L"[E] 에레보스로 출항";
 		if (AllStoryDocumentsRead() && IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
-			return L"[E] 아스테리온으로 출항";
+			return L"[E] 개인 우주선으로 출항";
 		for (const auto& npc : m_LevelSurvivors)
 			if (npc.health > 0 && !npc.confused && IsNear(npc.position, 1.4f))
 				return L"[E] 생존자와 대화";
@@ -4259,6 +4449,13 @@ void Game::RenderFirstLevel()
 				continue;
 			const int type = m_FirstLevelTiles[(y + half) * m_FirstLevelSize + x + half];
 			const float shade = ((x * x + y * y) % 5) * 0.006f;
+			if (m_CurrentShip == 3)
+			{
+				m_Renderer->DrawDiamond(screen.x, screen.y, TileWidth, TileHeight,
+					(type == 3 ? 0.19f : 0.12f) + shade, (type == 2 ? 0.07f : 0.045f) + shade,
+					(type == 2 ? 0.23f : 0.16f) + shade, 1.0f);
+				continue;
+			}
 			// Keep the road's warm tint at the same luminance as the city floor.
 			m_Renderer->DrawDiamond(screen.x, screen.y, TileWidth, TileHeight,
 				(type == 3 ? 0.217f : type == 2 ? 0.18f : 0.09f) + shade,
@@ -4270,6 +4467,14 @@ void Game::RenderFirstLevel()
 	DrawVoidPortals();
 	CreatePersonalShipInteriorActors(FirstLevelPersonalShipDockPosition);
 	DrawGroundCharacters();
+	if (m_CurrentShip == 3)
+		CreateSceneActor("AsterionWitness", AsterionWitnessPosition.x, AsterionWitnessPosition.y,
+			0.0f, 1, AsterionWitnessPosition.x + AsterionWitnessPosition.y, [this](const ActorTransform&) {
+				const auto point = WorldToScreen(AsterionWitnessPosition.x, AsterionWitnessPosition.y);
+				m_ModelLibrary.DrawMesh(m_Renderer, "VOID_Quillcaster", point.x, point.y, 19.0f);
+				m_Renderer->DrawString(point.x - 60.0f, point.y + 58.0f,
+					L"공허종 증언자", 0.90f, 0.69f, 1.0f, 1.0f);
+			});
 	for (const auto& document : m_StoryDocuments)
 		CreateSceneActor("ErebusRecord", document.position.x, document.position.y, 0.0f, 1,
 			document.position.x + document.position.y, [this, document](const ActorTransform& transform) {
@@ -4407,7 +4612,7 @@ void Game::RenderInterface()
 	else if (m_Mode == ShipControl || m_Mode == Transition)
 		RenderSpaceMinimap();
 
-	if (m_Mode == FirstLevel)
+	if (m_Mode == FirstLevel && m_CurrentShip == 1)
 	{
 		const float barWidth = 204.0f;
 		const float top = height * 0.5f;
@@ -4717,7 +4922,7 @@ void Game::RenderInterface()
 			0.75f,
 			0.80f,
 			1.0f);
-	if (m_Mode == FirstLevel && m_ErebusHostilityWarningUntil > m_TotalTime)
+	if (m_Mode == FirstLevel && m_CurrentShip == 1 && m_ErebusHostilityWarningUntil > m_TotalTime)
 	{
 		const float panelWidth = std::min(580.0f, static_cast<float>(width) - 28.0f);
 		const auto lines = WrapTextToWidth(
@@ -4749,14 +4954,14 @@ void Game::RenderInterface()
 		m_Renderer->DrawRect(0.0f, height * 0.27f, 470.0f, 105.0f, 0.01f, 0.02f, 0.035f, 0.94f);
 		m_Renderer->DrawString(-115.0f,
 			height * 0.27f + 20.0f,
-			m_CurrentShip == 3 ? L"에레보스 임무 완료" : L"퀘스트 완료: 마지막 항로",
+			m_CurrentShip == 4 ? L"아스테리온 임무 완료" : L"퀘스트 완료: 마지막 항로",
 			0.32f,
 			0.90f,
 			0.92f,
 			1.0f);
 		m_Renderer->DrawString(-175.0f,
 			height * 0.27f - 8.0f,
-			m_CurrentShip == 3 ? L"아스테리온 지상 구역 준비 중" : L"새 목표: 구조 신호의 근원을 조사하십시오",
+			m_CurrentShip == 4 ? L"베스퍼 준비 중 · E로 귀환" : L"새 목표: 구조 신호의 근원을 조사하십시오",
 			0.70f,
 			0.72f,
 			0.82f,
@@ -4817,6 +5022,8 @@ void Game::RenderGroundDirectionArrows()
 		for (const StoryDocument& document : m_StoryDocuments)
 			if (!document.read)
 				consider(record, document.position);
+	if (m_CurrentShip == 3 && !m_AsterionWitnessHeard && !record.position)
+		consider(record, AsterionWitnessPosition);
 
 	const ScreenPoint origin = WorldToScreen(m_Player.x, m_Player.y);
 	auto drawArrow = [this, &origin](const WorldPoint* target, float radius,
@@ -4861,7 +5068,8 @@ void Game::RenderGameplayMinimap()
 	m_Renderer->DrawDiamond(
 		centerX, centerY, 258.0f, 190.0f, 0.025f, 0.061f, 0.075f, 0.96f);
 	m_Renderer->DrawString(centerX - 116.0f, centerY + 92.0f,
-		erebus ? L"에레보스 · 주변 지형" : L"노크티스 · 주변 지형",
+		m_CurrentShip == 3 ? L"아스테리온 · 주변 지형" :
+			erebus ? L"에레보스 · 주변 지형" : L"노크티스 · 주변 지형",
 		0.52f, 0.88f, 0.94f, 1.0f);
 
 	const int centerTileX = static_cast<int>(std::floor(m_Player.x + 0.5f));
