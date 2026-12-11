@@ -558,7 +558,9 @@ bool ModelLibrary::LoadMeshFile(const char* path)
 		if (meshEntry.second.empty())
 			continue;
 		const bool preserveModelOrigin = meshEntry.first == "void_claw_left" ||
-			meshEntry.first == "void_claw_right";
+			meshEntry.first == "void_claw_right" ||
+			meshEntry.first.rfind("VOID_Quillcaster", 0) == 0 ||
+			meshEntry.first.rfind("VOID_Shellbreaker", 0) == 0;
 		float minimumX = 1.0e9f;
 		float maximumX = -1.0e9f;
 		float minimumY = 1.0e9f;

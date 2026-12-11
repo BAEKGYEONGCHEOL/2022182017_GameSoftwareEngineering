@@ -89,6 +89,8 @@ struct Enemy
 	float hitFlashUntil = 0.0f;
 	bool joinedAssault = false;
 	VoidKind kind = VoidKind::Quadruped;
+	float walkPoseTime = 0.0f;
+	float attackPoseTime = -1.0f;
 };
 
 struct Projectile

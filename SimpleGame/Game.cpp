@@ -456,6 +456,32 @@ float Length(float x, float y)
 	return std::sqrt(x * x + y * y);
 }
 
+std::string ElitePoseMesh(const Enemy& enemy)
+{
+	const bool heavy = enemy.kind == VoidKind::Heavy;
+	const std::string name = heavy ? "VOID_Shellbreaker" : "VOID_Quillcaster";
+	if (enemy.health <= 0)
+		return name;
+	if (enemy.attackPoseTime >= 0.0f)
+	{
+		const float strike = heavy ? 15.0f : 11.0f;
+		const float frames[] = {1.0f, 4.0f, 7.0f, (7.0f + strike) * 0.5f,
+			strike, strike + 3.0f, strike + 7.0f, 26.0f, 30.0f};
+		const float frame = 1.0001f + enemy.attackPoseTime * 30.0f;
+		size_t pose = 0;
+		while (pose < 8 && frame >= frames[pose + 1])
+			++pose;
+		return name + "_Attack_" + std::to_string(pose);
+	}
+	if (enemy.moving)
+	{
+		const float duration = heavy ? 1.2f : 0.8f;
+		const int pose = static_cast<int>(std::fmod(enemy.walkPoseTime, duration) * 12.0f / duration);
+		return name + "_Walk_" + std::to_string(std::min(11, pose));
+	}
+	return name;
+}
+
 bool HasNearbyLivingVoidCount(const std::vector<Enemy>& enemies, WorldPoint center,
 	float radius, int requiredCount)
 {
@@ -847,17 +873,19 @@ void Game::Reset()
 		for (size_t i = 0; i < m_Asteroids.size(); ++i)
 			RespawnAsteroid(m_Asteroids[i], i);
 	}
-	m_CurrentShip = 1;
-	m_TravelDestinationShip = 1;
+	m_CurrentShip = 3;
+	m_TravelDestinationShip = 3;
 	m_Mode = FirstLevel;
 	m_Quest = ExploreErebus;
 	m_ShipPosition = FixedShipPosition(m_CurrentShip);
 	m_PreviousShipPosition = m_ShipPosition;
 	SwapGroundState(0);
 	m_GroundStates[0].visited = true;
-	GenerateFirstLevel();
-	m_GroundStates[1].visited = true;
-	SetMessage(L"에레보스 행성 착륙 완료. 외곽 도시를 탐색하십시오.", 5.0f);
+	GenerateAsterion();
+	m_GroundStates[3].visited = true;
+	m_Player = {-52.0f, -57.0f};
+	RebuildMonitoringMapCache();
+	SetMessage(L"아스테리온 착륙 완료. 침략 기록과 공허종 증언을 조사하십시오.", 5.0f);
 }
 
 void Game::Resize(int width, int height)
@@ -1531,8 +1559,8 @@ public:
 					1.0f, npc.confused ? 0.22f : 1.0f, npc.confused ? 0.22f : 1.0f);
 		for (const Enemy& enemy : game.m_Enemies)
 			if (enemy.active && enemy.health > 0)
-				silhouette(enemy.position, enemy.kind == VoidKind::Heavy ? "VOID_Shellbreaker" :
-					enemy.kind == VoidKind::Ranged ? "VOID_Quillcaster" : "void_quadruped",
+				silhouette(enemy.position, enemy.kind == VoidKind::Quadruped ? "void_quadruped" :
+					ElitePoseMesh(enemy).c_str(),
 					enemy.kind == VoidKind::Quadruped ? 17.0f : 19.0f, yaw(enemy.facingDirection),
 					0.78f, 0.34f, 1.0f);
 		for (const VoidPortal& portal : game.m_VoidPortals)
@@ -1738,7 +1766,7 @@ public:
 						const float yaw = QuantizeMeshFacing(std::atan2(enemy.facingDirection.y,
 							enemy.facingDirection.x) + ModelForwardAxisCorrection);
 						game.m_ModelLibrary.DrawMesh(game.m_Renderer,
-							enemy.kind == VoidKind::Heavy ? "VOID_Shellbreaker" : "VOID_Quillcaster",
+							ElitePoseMesh(enemy),
 							foot.x, foot.y, 19.0f, yaw, 0.0f, enemy.health > 0 ? 1.0f : 0.25f);
 						return;
 					}
@@ -1857,14 +1885,36 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 		float distance = Length(dx, dy);
 		const float attackRange = hasCombatTarget && enemy.kind == VoidKind::Ranged ? 8.0f :
 			enemy.kind == VoidKind::Heavy ? 1.0f : 0.65f;
+		bool eliteStrike = false;
+		if (enemy.kind != VoidKind::Quadruped)
+		{
+			if (enemy.attackPoseTime >= 0.0f)
+			{
+				const float impactTime = (enemy.kind == VoidKind::Heavy ? 14.0f : 10.0f) / 30.0f;
+				const float previous = enemy.attackPoseTime;
+				enemy.attackPoseTime += deltaSeconds;
+				eliteStrike = previous < impactTime && enemy.attackPoseTime >= impactTime;
+				if (enemy.attackPoseTime >= 1.0f)
+					enemy.attackPoseTime = -1.0f;
+				if (!eliteStrike || !hasCombatTarget || distance > attackRange)
+					continue;
+			}
+			else if (hasCombatTarget && distance <= attackRange && enemy.attackCooldown <= 0.0f)
+			{
+				if (distance > 0.001f)
+					enemy.facingDirection = {dx / distance, dy / distance};
+				enemy.attackPoseTime = 0.0f;
+				enemy.attackCooldown = enemy.kind == VoidKind::Heavy ? 1.3f : 1.6f;
+				continue;
+			}
+		}
 		if (hasCombatTarget && enemy.kind == VoidKind::Ranged && distance <= attackRange &&
-			distance > 0.001f && enemy.attackCooldown <= 0.0f)
+			distance > 0.001f && eliteStrike)
 		{
 			enemy.facingDirection = {dx / distance, dy / distance};
 			game.m_Projectiles.push_back({enemy.position, enemy.position,
 				{dx / distance * 7.0f, dy / distance * 7.0f}, 2.0f, 0.0f, 9.0f,
 				12, false, ProjectileOwnerVoid, -1});
-			enemy.attackCooldown = 1.6f;
 			continue;
 		}
 		if (distance > attackRange)
@@ -1899,8 +1949,12 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 				}
 			}
 			enemy.moving = enemy.position.x != previous.x || enemy.position.y != previous.y;
+			if (enemy.moving && enemy.kind != VoidKind::Quadruped)
+				enemy.walkPoseTime = std::fmod(enemy.walkPoseTime + deltaSeconds,
+					enemy.kind == VoidKind::Heavy ? 1.2f : 0.8f);
 		}
-		else if (hasCombatTarget && enemy.kind != VoidKind::Ranged && enemy.attackCooldown <= 0.0f)
+		else if (hasCombatTarget && (eliteStrike ||
+			(enemy.kind == VoidKind::Quadruped && enemy.attackCooldown <= 0.0f)))
 		{
 			if (targetType == 0)
 			{
@@ -1936,7 +1990,8 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 								 : L"공허종이 승무원을 공격했습니다.",
 					1.6f);
 			}
-			enemy.attackCooldown = 0.9f;
+			if (enemy.kind == VoidKind::Quadruped)
+				enemy.attackCooldown = 0.9f;
 		}
 	}
 

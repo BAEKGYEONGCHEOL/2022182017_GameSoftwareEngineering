@@ -106,12 +106,45 @@ def build(name, heavy):
     return rig
 
 
+def build_venom_quill():
+    collection = kit.coll('VOID_Quillcaster_Projectile')
+    collection.hide_render = True
+    collection.hide_viewport = True
+    # Local origin is the launch anchor; the tip points along socket forward (-Y).
+    venom = kit.mat('MAT_Void_Venom', (.58, .052, .91), .13, .34, (.42, .024, .83))
+    parts = [
+        kit.taper_between('Quill_Shaft', (0, .32, 0), (0, -.22, 0),
+                          .026, .072, kit.M['void'], collection),
+        kit.taper_between('Quill_VenomBand', (0, -.18, 0), (0, -.30, 0),
+                          .074, .057, venom, collection),
+        kit.taper_between('Quill_Tip', (0, -.29, 0), (0, -.69, 0),
+                          .059, .003, kit.M['bone'], collection),
+    ]
+    for i in range(3):
+        angle = math.tau * i / 3
+        x, z = math.cos(angle), math.sin(angle)
+        parts.append(kit.taper_between(
+            f'Quill_Barb_{i}', (.035*x, -.09, .035*z), (.086*x, .14, .086*z),
+            .027, .002, kit.M['void'], collection, vertices=4))
+    collection.hide_viewport = False
+    quill = kit.join_objects('VOID_Quillcaster_VenomQuill', parts, collection)
+    bpy.context.scene.cursor.location = (0, 0, 0)
+    bpy.ops.object.origin_set(type='ORIGIN_CURSOR')
+    quill.asset_mark()
+    quill.asset_data.description = 'Quillcaster projectile. Launch pivot at origin, forward -Y.'
+    quill['launch_bone'] = 'spit_socket'
+    quill['release_marker'] = 'ProjectileRelease'
+    collection.hide_viewport = True
+    return quill
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.save_version = 0
     kit.materials()
     ranged = build('VOID_Quillcaster', False)
     heavy = build('VOID_Shellbreaker', True)
+    build_venom_quill()
     ranged.location.x = -2.8
     heavy.location.x = 2.8
     scene = bpy.context.scene
