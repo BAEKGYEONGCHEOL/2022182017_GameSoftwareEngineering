@@ -59,14 +59,13 @@ void Game::GenerateAsterion()
 		{0.0f, 31.0f}, {80.0f, 32.0f}, {-80.0f, -30.0f}, {28.0f, 80.0f}, {0.0f, 72.0f}};
 	for (int i = 0; i < 8; ++i)
 	{
-		const VoidKind kind = i % 3 == 0 ? VoidKind::Heavy : i % 3 == 1 ? VoidKind::Ranged : VoidKind::Quadruped;
 		const WorldPoint point = encounters[i];
-		m_Enemies.push_back({point, kind == VoidKind::Heavy ? 10 : kind == VoidKind::Ranged ? 5 : 3,
+		m_Enemies.push_back({point, 3,
 			true, 0.0f, point, static_cast<float>(i), {1.0f, 0.0f}, false});
-		m_Enemies.back().kind = kind;
 	}
-	for (const WorldPoint& point : {WorldPoint{-62.0f, 0.0f}, WorldPoint{80.0f, -30.0f}, WorldPoint{46.0f, 80.0f}})
-		m_VoidPortals.emplace_back(point, 2, 16, 12.0f, m_ModelLibrary);
+	m_VoidPortals.emplace_back(WorldPoint{-62.0f, 0.0f}, 1, 8, 12.0f, m_ModelLibrary);
+	m_VoidPortals.emplace_back(WorldPoint{80.0f, -30.0f}, 2, 16, 12.0f, m_ModelLibrary);
+	m_VoidPortals.emplace_back(WorldPoint{46.0f, 80.0f}, 3, 24, 12.0f, m_ModelLibrary);
 }
 
 ShipLevelProfile Game::Level02AsterionProfile() const

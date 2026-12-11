@@ -1410,11 +1410,18 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 		if (portal.timer > 0.0f)
 			continue;
 		portal.timer = 24.0f - portal.size * 4.0f;
-		for (int i = 0; i < portal.size && available > 0; ++i)
+		const bool advancedWave = m_Mode == FirstLevel && m_CurrentShip != 1;
+		const int quadrupeds = portal.size + (advancedWave ? 1 : 0);
+		const int elites = advancedWave ? (portal.size == 2 ? 3 : portal.size == 3 ? 1 : 0) : 0;
+		const int waveSize = quadrupeds + elites;
+		for (int i = 0; i < waveSize && available > 0; ++i)
 		{
-			const float angle = m_TotalTime + i * (2.0f * Pi / portal.size);
-			const WorldPoint spawn = {portal.position.x + std::cos(angle),
-				portal.position.y + std::sin(angle)};
+			const VoidKind kind = i < quadrupeds ? VoidKind::Quadruped :
+				portal.size == 2 ? VoidKind::Ranged : VoidKind::Heavy;
+			const float angle = m_TotalTime + i * (2.0f * Pi / waveSize);
+			const float radius = advancedWave ? 2.0f : 1.0f;
+			const WorldPoint spawn = {portal.position.x + std::cos(angle) * radius,
+				portal.position.y + std::sin(angle) * radius};
 			const bool walkable = m_Mode == FirstLevel
 				? IsFirstLevelAreaWalkable(spawn.x, spawn.y, 0.36f)
 				: CanMoveTo(spawn.x, spawn.y, 0.36f);
@@ -1428,8 +1435,11 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 				!std::any_of(survivors.begin(), survivors.end(), nearby) &&
 				(m_Mode == FirstLevel || !std::any_of(m_NeutralNpcs.begin(), m_NeutralNpcs.end(), nearby)))
 			{
-				m_Enemies.push_back({spawn, m_Mode == FirstLevel ? 3 : 2, true,
+				const int health = kind == VoidKind::Heavy ? 10 :
+					kind == VoidKind::Ranged ? 5 : m_Mode == FirstLevel ? 3 : 2;
+				m_Enemies.push_back({spawn, health, true,
 					0.0f, spawn, angle});
+				m_Enemies.back().kind = kind;
 				--available;
 				m_NextVoidPortal = (index + 1) % m_VoidPortals.size();
 			}
@@ -2423,8 +2433,35 @@ void Game::UpdateProjectiles(float deltaSeconds)
 
 		if (!remove && projectile.ownerType == ProjectileOwnerVoid)
 		{
-			if (m_PlayerHealth > 0.0f && DistanceToSegment(m_Player,
-					projectile.previousPosition, projectile.position) < 0.5f)
+			const WorldPoint* target = nullptr;
+			float nearest = 0.0f;
+			auto consider = [&](const WorldPoint& point) {
+				if (DistanceToSegment(point, projectile.previousPosition, projectile.position) >= 0.5f)
+					return false;
+				const float distance = Length(point.x - projectile.previousPosition.x,
+					point.y - projectile.previousPosition.y);
+				if (target && distance >= nearest)
+					return false;
+				target = &point;
+				nearest = distance;
+				return true;
+			};
+			if (m_PlayerHealth > 0.0f)
+				consider(m_Player);
+			LevelSurvivor* hitNpc = nullptr;
+			auto& survivors = m_Mode == FirstLevel ? m_LevelSurvivors : m_TutorialSurvivors;
+			for (LevelSurvivor& npc : survivors)
+				if (npc.health > 0.0f && consider(npc.position))
+					hitNpc = &npc;
+			if (hitNpc)
+			{
+				hitNpc->health -= hitNpc->confused ? 0.5f : 1.0f;
+				hitNpc->healthBarUntil = m_TotalTime + 3.0f;
+				hitNpc->hitFlashUntil = m_TotalTime + HitFlashDuration;
+				hitNpc->fear = 1.0f;
+				remove = true;
+			}
+			else if (target == &m_Player)
 			{
 				if (m_DamageCooldown <= 0.0f && m_DodgeTimer <= 0.0f)
 				{
