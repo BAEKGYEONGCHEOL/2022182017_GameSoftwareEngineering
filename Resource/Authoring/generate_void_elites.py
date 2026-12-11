@@ -1,0 +1,109 @@
+"""Build the original ranged and heavy Void characters and their attack rigs."""
+import math
+
+import bpy
+
+import generate_blender_pack as kit
+
+
+def build(name, heavy):
+    collection = kit.coll(name)
+    z = 1.42 if heavy else 1.86
+    width = .87 if heavy else .48
+    bones = [
+        ('body', (0, 0, .68), (0, 0, z), None),
+        ('head', (0, -.25, z), (0, -.88, z + .21), 'body'),
+        ('spit_socket', (0, -.90, z + .15), (0, -1.12, z + .15), 'head'),
+        ('tail', (0, .35, .72), (0, 1.45, .21), 'body'),
+    ]
+    limbs = []
+    for side, sign in (('L', 1), ('R', -1)):
+        shoulder = (sign * width, -.33, z)
+        elbow = (sign * (width + .31), -.66, z - .39)
+        wrist = (sign * (width + .40), -1.04, z - .35)
+        tip = (sign * (width + .54), -2.00 if heavy else -1.45, z - .17)
+        upper, fore, hook = [part + '.' + side for part in ('upper', 'fore', 'hook')]
+        bones.extend(((upper, shoulder, elbow, 'body'), (fore, elbow, wrist, upper),
+                      (hook, wrist, tip, fore)))
+        limbs.append((upper, fore, hook, shoulder, elbow, wrist, tip, sign))
+        for row, y in enumerate((.48, -.19) if heavy else (.27,)):
+            hip = (sign * width * .79, y, z * .72)
+            knee = (sign * (width + .35), y + .27, .57)
+            foot = (sign * (width + .48), y - .12, .13)
+            leg = f'leg_{row}.{side}'
+            shin = f'shin_{row}.{side}'
+            bones.extend(((leg, hip, knee, 'body'), (shin, knee, foot, leg)))
+    rig = kit.make_armature(name + '_Rig', bones, collection)
+    rig.data.bones['spit_socket'].use_deform = False
+
+    def shell(label, point, size, bone, material='void'):
+        obj = kit.sphere(name + '_' + label, point, size, kit.M[material], collection,
+                         segments=10, rings=5)
+        kit.bind_rigid(obj, rig, bone)
+
+    def segment(label, a, b, r1, r2, bone, material='flesh'):
+        obj = kit.taper_between(name + '_' + label, a, b, r1, r2,
+                                kit.M[material], collection)
+        kit.bind_rigid(obj, rig, bone)
+
+    shell('Torso', (0, .13, z - .31), (width, .83 if heavy else .42, .66), 'body', 'flesh')
+    for i in range(5):
+        shell(f'Armor_{i}', (0, .63 - i*.22, z + .22 - abs(2-i)*.07),
+              (width*(1.13-i*.08), .27, .30), 'body')
+    shell('Head', (0, -.61, z + .12), (.40 if heavy else .27, .43, .27), 'head')
+    for sign in (-1, 1):
+        shell(f'Eye_{sign}', (sign*.20, -.88, z+.19), (.045, .065, .048), 'head', 'cyan')
+    segment('Tail', (0,.35,.72), (0,1.45,.21), .32, .10, 'tail', 'void')
+    for upper, fore, hook, shoulder, elbow, wrist, tip, sign in limbs:
+        shell(upper, shoulder, (.30,.31,.30), upper)
+        segment(upper, shoulder, elbow, .25 if heavy else .16, .15, upper)
+        segment(fore, elbow, wrist, .16, .12, fore, 'void')
+        bend = (tip[0] + sign*.31, tip[1]+.33, tip[2]-.09)
+        inward = (tip[0] - sign*.24, tip[1]+.14, tip[2]+.09)
+        segment(hook + '_Base', wrist, bend, .21 if heavy else .10, .16, hook, 'bone')
+        segment(hook + '_Edge', bend, tip, .16, .08, hook, 'bone')
+        segment(hook + '_Tip', tip, inward, .08, .006, hook, 'bone')
+    for bone, a, b, _ in bones:
+        if bone.startswith(('leg_', 'shin_')):
+            segment(bone, a, b, .28 if heavy else .16, .17 if heavy else .09, bone, 'void')
+            if bone.startswith('shin_'):
+                shell(bone + '_Foot', b, (.24 if heavy else .14, .28, .13), bone, 'void')
+
+    strike = 15 if heavy else 11
+    poses = {}
+    for frame, amount in ((1, 0), (7, -.55), (strike, 1), (strike+5, .36), (30, 0)):
+        pose = {'body': {'rot': (16*amount, 0, 10*amount if heavy else 0)},
+                'head': {'rot': (-12*amount, 0, 0)}}
+        for upper, fore, hook, *_, sign in limbs:
+            pose[upper] = {'rot': (-22*amount, 0, sign*(69 if heavy else 43)*amount)}
+            pose[fore] = {'rot': (29*amount, 0, sign*22*amount)}
+            pose[hook] = {'rot': (0, 0, sign*25*amount)}
+        poses[frame] = pose
+    clip = kit.action(rig, name + ('_HookSweep' if heavy else '_Spit'), poses)
+    clip.pose_markers.new('MeleeImpact' if heavy else 'ProjectileRelease').frame = strike
+    rig.animation_data.action = clip
+    return rig
+
+
+def main():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.preferences.filepaths.save_version = 0
+    kit.materials()
+    ranged = build('VOID_Quillcaster', False)
+    heavy = build('VOID_Shellbreaker', True)
+    ranged.location.x = -2.8
+    heavy.location.x = 2.8
+    scene = bpy.context.scene
+    scene.frame_start, scene.frame_end = 1, 30
+    scene.render.fps = 30
+    scene.unit_settings.system = 'METRIC'
+    for rig in (ranged, heavy):
+        assert rig.animation_data.action.pose_markers
+        assert bpy.data.objects[rig.name].type == 'ARMATURE'
+    scene.frame_set(1)
+    bpy.ops.wm.save_as_mainfile(
+        filepath=str(kit.ROOT + '/Libraries/Void_EliteCreatures.blend'), compress=True)
+
+
+if __name__ == '__main__':
+    main()
