@@ -292,6 +292,7 @@ class Game
 	bool IsTutorialAreaWalkable(float x, float y, float radius) const;
 	bool IsNear(const WorldPoint& point, float distance) const;
 	bool AllEnemiesDefeated() const;
+	bool m_NoctisCombatCleared = false;
 	void CreateVoidPortals();
 	void UpdateVoidPortals(float deltaSeconds);
 	void DrawVoidPortals();
@@ -410,6 +411,8 @@ class Game
 		const char* MeshName() const;
 		float MeshScale() const;
 		bool IsHitBy(const WorldPoint& start, const WorldPoint& end) const;
+		static void UpdateAll(Game& game, float deltaSeconds, bool advancedComposition);
+		void Damage(int amount, float now);
 
 		WorldPoint position;
 		int size;
@@ -418,6 +421,7 @@ class Game
 		float healthBarUntil = 0.0f;
 		float hitFlashUntil = 0.0f;
 		float rebuildRemaining = 0.0f;
+		unsigned int spawnWaves = 0;
 
 	  private:
 		float hitHalfWidth;

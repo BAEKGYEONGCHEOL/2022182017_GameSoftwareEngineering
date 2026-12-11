@@ -713,6 +713,7 @@ Game::~Game()
 
 void Game::Reset()
 {
+	m_NoctisCombatCleared = false;
 	for (GroundState& state : m_GroundStates)
 		state = {};
 	m_AsterionWitnessHeard = false;
@@ -1386,18 +1387,22 @@ void Game::CreateVoidPortals()
 
 void Game::UpdateVoidPortals(float deltaSeconds)
 {
-	const auto living = std::count_if(m_Enemies.begin(), m_Enemies.end(),
+	VoidPortal::UpdateAll(*this, deltaSeconds, m_Mode == FirstLevel && m_CurrentShip != 1);
+}
+
+void Game::VoidPortal::UpdateAll(Game& game, float deltaSeconds, bool advancedComposition)
+{
+	const auto living = std::count_if(game.m_Enemies.begin(), game.m_Enemies.end(),
 		[](const Enemy& enemy) { return enemy.health > 0; });
-	int available = 48 - static_cast<int>(living);
-	const size_t firstPortal = m_NextVoidPortal;
-	for (size_t offset = 0; offset < m_VoidPortals.size(); ++offset)
+	const int survivalLimit = game.m_CurrentShip == 3 ? 144 : 48;
+	int available = survivalLimit - static_cast<int>(living);
+	const size_t firstPortal = game.m_NextVoidPortal;
+	for (size_t offset = 0; offset < game.m_VoidPortals.size(); ++offset)
 	{
-		const size_t index = (firstPortal + offset) % m_VoidPortals.size();
-		VoidPortal& portal = m_VoidPortals[index];
+		const size_t index = (firstPortal + offset) % game.m_VoidPortals.size();
+		VoidPortal& portal = game.m_VoidPortals[index];
 		if (portal.health <= 0)
 		{
-			if (m_Mode != FirstLevel)
-				continue;
 			portal.rebuildRemaining -= deltaSeconds;
 			if (portal.rebuildRemaining > 0.0f)
 				continue;
@@ -1409,42 +1414,62 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 		portal.timer -= deltaSeconds;
 		if (portal.timer > 0.0f)
 			continue;
-		portal.timer = 24.0f - portal.size * 4.0f;
-		const bool advancedWave = m_Mode == FirstLevel && m_CurrentShip != 1;
-		const int quadrupeds = portal.size + (advancedWave ? 1 : 0);
-		const int elites = advancedWave ? (portal.size == 2 ? 3 : portal.size == 3 ? 1 : 0) : 0;
+		const int beforeWave = available;
+		const int quadrupeds = portal.size + (advancedComposition ? 1 : 0);
+		const unsigned int wave = portal.spawnWaves + 1;
+		int elites = 0;
+		if (advancedComposition && portal.size == 2 && wave % 2 == 0)
+			elites = 2;
+		if (advancedComposition && portal.size == 3 && wave % 3 == 0)
+			elites = 1;
 		const int waveSize = quadrupeds + elites;
 		for (int i = 0; i < waveSize && available > 0; ++i)
 		{
 			const VoidKind kind = i < quadrupeds ? VoidKind::Quadruped :
 				portal.size == 2 ? VoidKind::Ranged : VoidKind::Heavy;
-			const float angle = m_TotalTime + i * (2.0f * Pi / waveSize);
-			const float radius = advancedWave ? 2.0f : 1.0f;
+			const float angle = game.m_TotalTime + i * (2.0f * Pi / waveSize);
+			const float radius = waveSize > 3 ? 2.0f : 1.0f;
 			const WorldPoint spawn = {portal.position.x + std::cos(angle) * radius,
 				portal.position.y + std::sin(angle) * radius};
-			const bool walkable = m_Mode == FirstLevel
-				? IsFirstLevelAreaWalkable(spawn.x, spawn.y, 0.36f)
-				: CanMoveTo(spawn.x, spawn.y, 0.36f);
+			const bool walkable = game.m_Mode == FirstLevel
+				? game.IsFirstLevelAreaWalkable(spawn.x, spawn.y, 0.36f)
+				: game.CanMoveTo(spawn.x, spawn.y, 0.36f);
 			const auto nearby = [&](const auto& actor) {
 				return actor.health > 0 && Length(spawn.x - actor.position.x,
 					spawn.y - actor.position.y) < 0.85f;
 			};
-			const auto& survivors = m_Mode == FirstLevel ? m_LevelSurvivors : m_TutorialSurvivors;
-			if (walkable && Length(spawn.x - m_Player.x, spawn.y - m_Player.y) >= 0.85f &&
-				!std::any_of(m_Enemies.begin(), m_Enemies.end(), nearby) &&
+			const auto& survivors = game.m_Mode == FirstLevel ? game.m_LevelSurvivors : game.m_TutorialSurvivors;
+			if (walkable && Length(spawn.x - game.m_Player.x, spawn.y - game.m_Player.y) >= 0.85f &&
+				!std::any_of(game.m_Enemies.begin(), game.m_Enemies.end(), nearby) &&
 				!std::any_of(survivors.begin(), survivors.end(), nearby) &&
-				(m_Mode == FirstLevel || !std::any_of(m_NeutralNpcs.begin(), m_NeutralNpcs.end(), nearby)))
+				(game.m_Mode == FirstLevel || !std::any_of(game.m_NeutralNpcs.begin(), game.m_NeutralNpcs.end(), nearby)))
 			{
 				const int health = kind == VoidKind::Heavy ? 10 :
-					kind == VoidKind::Ranged ? 5 : m_Mode == FirstLevel ? 3 : 2;
-				m_Enemies.push_back({spawn, health, true,
+					kind == VoidKind::Ranged ? 5 : game.m_Mode == FirstLevel ? 3 : 2;
+				game.m_Enemies.push_back({spawn, health, true,
 					0.0f, spawn, angle});
-				m_Enemies.back().kind = kind;
+				game.m_Enemies.back().kind = kind;
 				--available;
-				m_NextVoidPortal = (index + 1) % m_VoidPortals.size();
+				game.m_NextVoidPortal = (index + 1) % game.m_VoidPortals.size();
 			}
 		}
+		if (available < beforeWave)
+		{
+			portal.spawnWaves = wave;
+			portal.timer = 24.0f - portal.size * 4.0f;
+		}
+		else
+			portal.timer = 1.0f;
 	}
+}
+
+void Game::VoidPortal::Damage(int amount, float now)
+{
+	health -= amount;
+	healthBarUntil = now + 3.0f;
+	hitFlashUntil = now + HitFlashDuration;
+	if (health <= 0)
+		rebuildRemaining = 60.0f;
 }
 
 Game::VoidPortal::VoidPortal(WorldPoint position, int size, int health, float timer,
@@ -1797,6 +1822,8 @@ void Game::UpdateGroundCharacters(float dt)
 	HumanCharacter::Update(*this, dt);
 	const auto afterHuman = Clock::now();
 	UpdateProjectiles(dt);
+	if (m_Mode == OnFoot && m_CurrentShip == 0 && m_Quest == FindCore)
+		m_NoctisCombatCleared = AllEnemiesDefeated();
 	m_EnemyAiTimeMs = std::chrono::duration<double, std::milli>(afterVoid - start).count();
 	m_SurvivorAiTimeMs = std::chrono::duration<double, std::milli>(afterHuman - afterVoid).count();
 	m_ProjectileCollisionTimeMs = std::chrono::duration<double, std::milli>(Clock::now() - afterHuman).count();
@@ -2492,11 +2519,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			}
 			if (closest)
 			{
-				closest->health -= projectile.damage;
-				closest->healthBarUntil = m_TotalTime + 3.0f;
-				closest->hitFlashUntil = m_TotalTime + HitFlashDuration;
-				if (closest->health <= 0 && m_Mode == FirstLevel)
-					closest->rebuildRemaining = 60.0f;
+				closest->Damage(projectile.damage, m_TotalTime);
 				remove = true;
 				if (closest->health <= 0 && m_Mode == OnFoot &&
 					projectile.ownerType == ProjectileOwnerPlayer)
@@ -3096,6 +3119,8 @@ bool Game::IsNear(const WorldPoint& point, float distance) const
 
 bool Game::AllEnemiesDefeated() const
 {
+	if (m_Mode == OnFoot && m_CurrentShip == 0 && m_NoctisCombatCleared)
+		return true;
 	for (const VoidPortal& portal : m_VoidPortals)
 		if (portal.health > 0)
 			return false;

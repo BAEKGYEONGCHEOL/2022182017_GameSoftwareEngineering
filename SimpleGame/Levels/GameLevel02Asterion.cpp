@@ -63,9 +63,56 @@ void Game::GenerateAsterion()
 		m_Enemies.push_back({point, 3,
 			true, 0.0f, point, static_cast<float>(i), {1.0f, 0.0f}, false});
 	}
-	m_VoidPortals.emplace_back(WorldPoint{-62.0f, 0.0f}, 1, 8, 12.0f, m_ModelLibrary);
-	m_VoidPortals.emplace_back(WorldPoint{80.0f, -30.0f}, 2, 16, 12.0f, m_ModelLibrary);
-	m_VoidPortals.emplace_back(WorldPoint{46.0f, 80.0f}, 3, 24, 12.0f, m_ModelLibrary);
+	const WorldPoint clusterSites[] = {{-80.0f, -36.0f}, {0.0f, -75.0f},
+		{80.0f, -30.0f}, {-80.0f, 40.0f}, {46.0f, 80.0f}, {80.0f, 49.0f},
+		{-160.0f, -120.0f}, {-80.0f, -120.0f}, {40.0f, -160.0f}, {120.0f, -80.0f},
+		{-120.0f, 0.0f}, {-40.0f, 80.0f}, {0.0f, 122.0f}, {120.0f, 80.0f},
+		{-240.0f, -40.0f}, {-120.0f, -240.0f}, {160.0f, -40.0f}, {40.0f, 160.0f}};
+	std::uniform_real_distribution<float> angle(0.0f, 6.2831853f);
+	std::uniform_real_distribution<float> distance(5.5f, 8.0f);
+	int clusterIndex = 0;
+	for (const WorldPoint& site : clusterSites)
+	{
+		const int size = 2 + clusterIndex++ % 2;
+		auto clear = [&](WorldPoint point, float radius) {
+			const auto near = [&](const auto& actor) {
+				const float dx = actor.position.x - point.x;
+				const float dy = actor.position.y - point.y;
+				return dx * dx + dy * dy < 16.0f;
+			};
+			return IsFirstLevelAreaWalkable(point.x, point.y, radius) &&
+				std::none_of(m_StoryDocuments.begin(), m_StoryDocuments.end(), near) &&
+				std::none_of(m_LevelSurvivors.begin(), m_LevelSurvivors.end(), near) &&
+				std::none_of(m_Enemies.begin(), m_Enemies.end(), near) &&
+				std::none_of(m_VoidPortals.begin(), m_VoidPortals.end(), near);
+		};
+		for (int attempt = 0; attempt < 64; ++attempt)
+		{
+			const WorldPoint center = attempt == 0 ? site : WorldPoint{
+				site.x + jitter(random) * 2.0f, site.y + jitter(random) * 2.0f};
+			if (!clear(center, 3.0f))
+				continue;
+			WorldPoint satellites[2];
+			int found = 0;
+			for (int sample = 0; sample < 32 && found < 2; ++sample)
+			{
+				const float direction = angle(random);
+				const float radius = distance(random);
+				const WorldPoint point = {center.x + std::cos(direction) * radius,
+					center.y + std::sin(direction) * radius};
+				if (!clear(point, 2.5f) || (found == 1 &&
+					std::hypot(point.x - satellites[0].x, point.y - satellites[0].y) < 4.0f))
+					continue;
+				satellites[found++] = point;
+			}
+			if (found != 2)
+				continue;
+			m_VoidPortals.emplace_back(center, size, size * 8, 12.0f, m_ModelLibrary);
+			for (const WorldPoint& point : satellites)
+				m_VoidPortals.emplace_back(point, 1, 8, 12.0f, m_ModelLibrary);
+			break;
+		}
+	}
 }
 
 ShipLevelProfile Game::Level02AsterionProfile() const
