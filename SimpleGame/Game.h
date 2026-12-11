@@ -276,6 +276,7 @@ class Game
 	void ApplyStatInput();
 	void HandleInteraction();
 	void HandleAttack();
+	int MagazineCapacity() const;
 	void SetMessage(const std::wstring& message, float seconds);
 	void SetDialogue(const std::wstring& dialogue, const WorldPoint& speakerPosition, float seconds);
 	bool CanMoveTo(float x, float y, float radius = 0.28f) const;

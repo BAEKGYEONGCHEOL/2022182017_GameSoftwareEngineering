@@ -7,7 +7,7 @@
 void Game::GenerateAsterion()
 {
 	m_VoidAssaultClusterRatio = 0.25f;
-	m_LevelVoidPopulationLimits = VoidPopulationLimits::PerKind(144, 72, 36);
+	m_LevelVoidPopulationLimits = VoidPopulationLimits::PerKind(216, 108, 54);
 	m_Player = {-52.0f, -57.0f};
 	m_FirstLevelSize = 720;
 	const int half = m_FirstLevelSize / 2;
@@ -63,9 +63,10 @@ void Game::GenerateAsterion()
 	}
 	const WorldPoint clusterSites[] = {{-80.0f, -36.0f}, {0.0f, -75.0f},
 		{80.0f, -30.0f}, {-80.0f, 40.0f}, {46.0f, 80.0f}, {80.0f, 49.0f},
-		{-160.0f, -120.0f}, {-80.0f, -120.0f}, {40.0f, -160.0f}, {120.0f, -80.0f},
-		{-120.0f, 0.0f}, {-40.0f, 80.0f}, {0.0f, 122.0f}, {120.0f, 80.0f},
-		{-240.0f, -40.0f}, {-120.0f, -240.0f}, {160.0f, -40.0f}, {40.0f, 160.0f}};
+		{-160.0f, -120.0f}, {-80.0f, -120.0f}, {40.0f, -160.0f},
+		{-280.0f, -200.0f}, {-280.0f, 40.0f}, {-280.0f, 200.0f},
+		{-120.0f, -280.0f}, {120.0f, -280.0f}, {200.0f, -120.0f},
+		{280.0f, 120.0f}, {120.0f, 280.0f}, {-120.0f, 200.0f}};
 	std::uniform_real_distribution<float> angle(0.0f, 6.2831853f);
 	std::uniform_real_distribution<float> distance(5.5f, 8.0f);
 	int clusterIndex = 0;
@@ -73,16 +74,16 @@ void Game::GenerateAsterion()
 	{
 		const int size = 2 + clusterIndex++ % 2;
 		auto clear = [&](WorldPoint point, float radius) {
-			const auto near = [&](const auto& actor) {
+			const auto withinSpacing = [&](const auto& actor) {
 				const float dx = actor.position.x - point.x;
 				const float dy = actor.position.y - point.y;
 				return dx * dx + dy * dy < 16.0f;
 			};
 			return IsFirstLevelAreaWalkable(point.x, point.y, radius) &&
-				std::none_of(m_StoryDocuments.begin(), m_StoryDocuments.end(), near) &&
-				std::none_of(m_LevelSurvivors.begin(), m_LevelSurvivors.end(), near) &&
-				std::none_of(m_Enemies.begin(), m_Enemies.end(), near) &&
-				std::none_of(m_VoidPortals.begin(), m_VoidPortals.end(), near);
+				std::none_of(m_StoryDocuments.begin(), m_StoryDocuments.end(), withinSpacing) &&
+				std::none_of(m_LevelSurvivors.begin(), m_LevelSurvivors.end(), withinSpacing) &&
+				std::none_of(m_Enemies.begin(), m_Enemies.end(), withinSpacing) &&
+				std::none_of(m_VoidPortals.begin(), m_VoidPortals.end(), withinSpacing);
 		};
 		for (int attempt = 0; attempt < 64; ++attempt)
 		{
@@ -116,19 +117,18 @@ void Game::GenerateAsterion()
 		}
 	}
 
-	// Casualties mark the records, the evacuation route, and the road checkpoints.
 	for (const WorldPoint& record : records)
 		StoryCorpsePlacement::Place(*this, {record.x + 2.0f, record.y}, {1.0f, -1.0f}, 0);
-	const WorldPoint evacuation[] = {{-47.0f, -55.0f}, {-45.0f, -52.0f},
-		{-40.0f, -47.0f}, {-35.0f, -43.0f}, {-28.0f, -38.0f},
-		{-20.0f, -28.0f}, {-12.0f, -21.0f}, {-4.0f, -14.0f}};
-	for (const WorldPoint& point : evacuation)
-		StoryCorpsePlacement::Place(*this, point, {0.5f, 1.0f}, 1);
-	const WorldPoint checkpoints[] = {{-82.0f, -18.0f}, {-78.0f, -14.0f},
-		{32.0f, -3.0f}, {39.0f, 2.0f}, {78.0f, 12.0f},
-		{83.0f, 17.0f}, {-3.0f, 44.0f}, {3.0f, 49.0f}};
-	for (const WorldPoint& point : checkpoints)
-		StoryCorpsePlacement::Place(*this, point, {-1.0f, 0.5f}, 5);
+
+	// Spread the remaining casualties along separate stretches of the city roads.
+	for (int road = -160; road <= 80; road += 80)
+		for (int segment = 0; segment < 7; ++segment)
+		{
+			const float along = -190.0f + segment * 53.0f + jitter(random);
+			const float shoulder = segment % 2 == 0 ? -3.0f : 3.0f;
+			StoryCorpsePlacement::Place(*this, {road + shoulder, along}, {0.5f, 1.0f}, 1);
+			StoryCorpsePlacement::Place(*this, {along + 14.0f, road - shoulder}, {-1.0f, 0.5f}, 5);
+		}
 }
 
 ShipLevelProfile Game::Level02AsterionProfile() const

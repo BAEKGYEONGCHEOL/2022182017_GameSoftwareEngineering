@@ -1,6 +1,7 @@
 """Bake quadruped running poses and the authored venom quill for runtime."""
 from pathlib import Path
 import bpy
+from mathutils import Matrix
 
 root = Path(__file__).resolve().parents[2]
 lines = ["# Void quadruped run and venom quill"]
@@ -38,5 +39,7 @@ with bpy.data.libraries.load(str(root / "Resource/Libraries/Void_EliteCreatures.
 quill = target.objects[0]
 bpy.context.scene.collection.objects.link(quill)
 bpy.context.view_layer.update()
-export("void_venom_quill", [quill], quill.matrix_world.inverted())
+# The baked quill tip lies on local +Z. Convert it to runtime forward (-Y).
+quill_to_runtime = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
+export("void_venom_quill", [quill], quill_to_runtime @ quill.matrix_world.inverted())
 (root / "SimpleGame/Data/VoidMotionMeshes.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")

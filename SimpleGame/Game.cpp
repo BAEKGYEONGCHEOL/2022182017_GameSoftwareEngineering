@@ -666,9 +666,19 @@ const char* ProjectileMesh(const Projectile& projectile)
 float ProjectileMeshScale(const Projectile& projectile)
 {
 	if (projectile.ownerType == ProjectileOwnerVoid)
-		return 22.0f;
+		return 44.0f;
 	return projectile.charged ? 95.0f :
 		(projectile.ownerType == ProjectileOwnerSurvivor ? 125.0f : 140.0f);
+}
+
+float ProjectileMeshYaw(const Projectile& projectile)
+{
+	if (projectile.ownerType == ProjectileOwnerVoid)
+	{
+		// The authored quill tip points along local -Y.
+		return std::atan2(projectile.velocity.x, -projectile.velocity.y);
+	}
+	return std::atan2(projectile.velocity.y, projectile.velocity.x) + ModelForwardAxisCorrection;
 }
 
 void DrawProjectileVisual(const ModelLibrary& modelLibrary,
@@ -677,11 +687,8 @@ void DrawProjectileVisual(const ModelLibrary& modelLibrary,
 	float x,
 	float y)
 {
-	const float movementAngle = std::atan2(projectile.velocity.y, projectile.velocity.x);
-	const float modelRotation = movementAngle + ModelForwardAxisCorrection;
-
 	modelLibrary.DrawMesh(renderer, ProjectileMesh(projectile), x, y,
-		ProjectileMeshScale(projectile), modelRotation);
+		ProjectileMeshScale(projectile), ProjectileMeshYaw(projectile));
 }
 } // namespace
 
@@ -759,9 +766,9 @@ void Game::Reset()
 	m_Projectiles.clear();
 	m_ExperienceOrbs.clear();
 	m_LevelWeaponCollected = true;
-	m_AmmoInMagazine = 12;
 	m_ShotsFired = 0;
 	m_PlayerLevel = 1;
+	m_AmmoInMagazine = MagazineCapacity();
 	m_Experience = 0;
 	m_ExperienceToNextLevel = 100;
 	m_StatPoints = 0;
@@ -1088,7 +1095,7 @@ void Game::Update(float deltaSeconds)
 			m_ReloadTimer -= deltaSeconds;
 			if (m_ReloadTimer <= 0.0f)
 			{
-				m_AmmoInMagazine = 12;
+				m_AmmoInMagazine = MagazineCapacity();
 				SetMessage(L"탄창 교체 완료.", 1.2f);
 			}
 		}
@@ -1363,20 +1370,20 @@ bool Game::StoryCorpsePlacement::Place(Game& game, WorldPoint preferred, WorldPo
 				if (std::max(std::abs(x), std::abs(y)) != ring)
 					continue;
 				const WorldPoint point = {preferred.x + x, preferred.y + y};
-				const auto near = [&](WorldPoint other, float spacing) {
+				const auto withinSpacing = [&](WorldPoint other, float spacing) {
 					return Length(point.x - other.x, point.y - other.y) < spacing;
 				};
-				const auto nearActor = [&](const auto& actor) { return near(actor.position, 1.6f); };
+				const auto nearActor = [&](const auto& actor) { return withinSpacing(actor.position, 1.6f); };
 				const bool walkable = usesLevelMap ?
 					game.IsFirstLevelAreaWalkable(point.x, point.y, 0.8f) :
 					game.CanMoveTo(point.x, point.y, 0.8f);
-				if (!walkable || near(game.m_Player, 2.0f) ||
+				if (!walkable || withinSpacing(game.m_Player, 2.0f) ||
 					std::any_of(survivors.begin(), survivors.end(), nearActor) ||
 					std::any_of(game.m_Enemies.begin(), game.m_Enemies.end(), nearActor) ||
 					std::any_of(game.m_StoryDocuments.begin(), game.m_StoryDocuments.end(), nearActor) ||
 					(!usesLevelMap && std::any_of(game.m_NeutralNpcs.begin(), game.m_NeutralNpcs.end(), nearActor)) ||
 					std::any_of(game.m_VoidPortals.begin(), game.m_VoidPortals.end(),
-						[&](const VoidPortal& portal) { return near(portal.position, 4.0f); }))
+						[&](const VoidPortal& portal) { return withinSpacing(portal.position, 4.0f); }))
 					continue;
 				const int id = static_cast<int>(survivors.size());
 				survivors.push_back({point, id, false, role, 0.0f, 0.0f, 0.0f, 0.0f,
@@ -1544,35 +1551,53 @@ void Game::VoidPortal::DispatchAssault(Game& game, float deltaSeconds)
 			}))
 			centers.push_back(index);
 	}
-	if (centers.empty())
+	constexpr float rallyRadius = 36.0f;
+	std::vector<std::vector<Enemy*>> recruits(centers.size());
+	for (Enemy& enemy : game.m_Enemies)
+	{
+		if (!enemy.active || enemy.health <= 0 || enemy.raidRemaining > 0.0f ||
+			enemy.sourcePortal < 0 || static_cast<size_t>(enemy.sourcePortal) >= game.m_VoidPortals.size())
+			continue;
+		const auto& source = game.m_VoidPortals[enemy.sourcePortal];
+		for (size_t i = 0; i < centers.size(); ++i)
+		{
+			const size_t index = centers[i];
+			const auto& center = game.m_VoidPortals[index];
+			const bool sameCluster = source.clusterId >= 0 ? source.clusterId == center.clusterId :
+				static_cast<size_t>(enemy.sourcePortal) == index;
+			if (!sameCluster)
+				continue;
+			const float dx = enemy.position.x - center.position.x;
+			const float dy = enemy.position.y - center.position.y;
+			if (dx * dx + dy * dy <= rallyRadius * rallyRadius)
+				recruits[i].push_back(&enemy);
+			break;
+		}
+	}
+
+	std::vector<size_t> eligible;
+	for (size_t i = 0; i < recruits.size(); ++i)
+		if (!recruits[i].empty())
+			eligible.push_back(i);
+	if (eligible.empty())
 		return;
+
 	std::mt19937 random(game.m_LevelSeed ^ static_cast<unsigned int>(game.m_TotalTime * 60.0f));
-	std::shuffle(centers.begin(), centers.end(), random);
 	const double expected = static_cast<double>(centers.size()) * ratio;
 	size_t count = static_cast<size_t>(expected);
 	if (std::bernoulli_distribution(expected - static_cast<double>(count))(random))
 		++count;
-	centers.resize(std::max<size_t>(1, count));
-	constexpr float rallyRadius = 18.0f;
-	for (Enemy& enemy : game.m_Enemies)
-	{
-		if (!enemy.active || enemy.health <= 0 || enemy.sourcePortal < 0 ||
-			static_cast<size_t>(enemy.sourcePortal) >= game.m_VoidPortals.size())
-			continue;
-		const auto& source = game.m_VoidPortals[enemy.sourcePortal];
-		for (size_t index : centers)
+	count = std::min(eligible.size(), std::max<size_t>(1, count));
+	std::shuffle(eligible.begin(), eligible.end(), random);
+	size_t dispatched = 0;
+	for (size_t i = 0; i < count; ++i)
+		for (Enemy* enemy : recruits[eligible[i]])
 		{
-			const auto& center = game.m_VoidPortals[index];
-			const bool sameCluster = source.clusterId >= 0 ? source.clusterId == center.clusterId :
-				static_cast<size_t>(enemy.sourcePortal) == index;
-			if (sameCluster && Length(enemy.position.x - center.position.x,
-					enemy.position.y - center.position.y) <= rallyRadius)
-			{
-				enemy.raidRemaining = game.m_VoidAssaultInterval;
-				break;
-			}
+			enemy->raidRemaining = game.m_VoidAssaultInterval * 3.0f;
+			++dispatched;
 		}
-	}
+	game.SetMessage(L"공허종 공세 출발 · 군집 " + std::to_wstring(count) +
+		L"곳 / " + std::to_wstring(dispatched) + L"기", 4.0f);
 }
 
 Game::VoidPortal::VoidPortal(WorldPoint position, int size, int health, float timer,
@@ -1683,7 +1708,7 @@ public:
 			const bool npcShot = shot.ownerType == ProjectileOwnerSurvivor;
 			const bool venom = shot.ownerType == ProjectileOwnerVoid;
 			silhouette(shot.position, ProjectileMesh(shot), ProjectileMeshScale(shot),
-				yaw(shot.velocity), npcShot ? 1.0f : 0.25f,
+				ProjectileMeshYaw(shot), npcShot ? 1.0f : 0.25f,
 				npcShot || venom ? 0.22f : 0.70f, npcShot ? 0.22f : 1.0f, game.m_Mode == FirstLevel ? 28.0f : 29.0f);
 		}
 		if (game.m_PlayerHealth > 0.0f)
@@ -1701,7 +1726,8 @@ public:
 				silhouette(enemy.position, enemy.kind == VoidKind::Quadruped ?
 					(enemy.moving ? QuadrupedRunMesh(enemy).c_str() : "void_quadruped") :
 					ElitePoseMesh(enemy).c_str(),
-					enemy.kind == VoidKind::Quadruped ? 17.0f : 19.0f, yaw(enemy.facingDirection),
+					enemy.kind == VoidKind::Quadruped ? 17.0f : 19.0f,
+					QuantizeMeshFacing(yaw(enemy.facingDirection)),
 					0.78f, 0.34f, 1.0f);
 		for (const VoidPortal& portal : game.m_VoidPortals)
 			if (portal.health > 0)
@@ -1829,7 +1855,7 @@ public:
 	{
 		game.ApplyStatInput();
 		if ((game.m_KeyPressed['r'] || game.m_KeyPressed['R']) &&
-			game.m_ReloadTimer <= 0.0f && game.m_AmmoInMagazine < 12)
+			game.m_ReloadTimer <= 0.0f && game.m_AmmoInMagazine < game.MagazineCapacity())
 		{
 			game.m_ReloadTimer = std::max(0.45f, 1.05f - (game.m_Agility - 1) * 0.08f);
 			game.SetMessage(L"탄창을 교체하고 있습니다...", game.m_ReloadTimer);
@@ -2496,6 +2522,11 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 			static_cast<int>(survivorIndex)});
 		survivor.fireCooldown = 1.15f + survivor.fear * 0.7f;
 	}
+}
+
+int Game::MagazineCapacity() const
+{
+	return 12 + (m_PlayerLevel - 1) * 6;
 }
 
 void Game::HandleAttack()
@@ -4919,7 +4950,7 @@ void Game::RenderInterface()
 		{
 			std::wostringstream weapon;
 			weapon << (m_Mode == FirstLevel ? L"펄스 소총 " : L"펄스 카빈 ")
-				   << m_AmmoInMagazine << L" / 12";
+				   << m_AmmoInMagazine << L" / " << MagazineCapacity();
 			m_Renderer->DrawRect(-width * 0.5f + 150.0f,
 				-height * 0.5f + 58.0f,
 				284.0f,
