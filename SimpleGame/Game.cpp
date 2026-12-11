@@ -720,6 +720,7 @@ void Game::Reset()
 	m_AsterionRouteComplete = false;
 	m_Mode = OnFoot;
 	m_LevelVoidGatheringRules = {};
+	m_LevelVoidPopulationLimits = {};
 	m_Quest = FindCore;
 	m_Paused = false;
 	m_CoreRecovered = false;
@@ -1334,6 +1335,7 @@ void Game::SwapGroundState(int ship)
 	std::swap(state.size, m_FirstLevelSize);
 	std::swap(state.nextPortal, m_NextVoidPortal);
 	std::swap(state.gathering, m_LevelVoidGatheringRules);
+	std::swap(state.populationLimits, m_LevelVoidPopulationLimits);
 	state.tiles.swap(m_FirstLevelTiles);
 	state.props.swap(m_LevelInteriorProps);
 	state.enemies.swap(m_Enemies);
@@ -1392,10 +1394,10 @@ void Game::UpdateVoidPortals(float deltaSeconds)
 
 void Game::VoidPortal::UpdateAll(Game& game, float deltaSeconds, bool advancedComposition)
 {
-	const auto living = std::count_if(game.m_Enemies.begin(), game.m_Enemies.end(),
-		[](const Enemy& enemy) { return enemy.health > 0; });
-	const int survivalLimit = game.m_CurrentShip == 3 ? 144 : 48;
-	int available = survivalLimit - static_cast<int>(living);
+	auto remaining = game.m_LevelVoidPopulationLimits;
+	for (const Enemy& enemy : game.m_Enemies)
+		if (enemy.health > 0)
+			--remaining.SlotsFor(enemy.kind);
 	const size_t firstPortal = game.m_NextVoidPortal;
 	for (size_t offset = 0; offset < game.m_VoidPortals.size(); ++offset)
 	{
@@ -1409,12 +1411,13 @@ void Game::VoidPortal::UpdateAll(Game& game, float deltaSeconds, bool advancedCo
 			portal.health = portal.size * 8;
 			portal.timer = 2.0f;
 		}
-		if (available <= 0)
+		if (!remaining.perKind && remaining.shared <= 0)
 			continue;
 		portal.timer -= deltaSeconds;
 		if (portal.timer > 0.0f)
 			continue;
-		const int beforeWave = available;
+		bool spawned = false;
+		bool hadCapacity = false;
 		const int quadrupeds = portal.size + (advancedComposition ? 1 : 0);
 		const unsigned int wave = portal.spawnWaves + 1;
 		int elites = 0;
@@ -1423,10 +1426,14 @@ void Game::VoidPortal::UpdateAll(Game& game, float deltaSeconds, bool advancedCo
 		if (advancedComposition && portal.size == 3 && wave % 3 == 0)
 			elites = 1;
 		const int waveSize = quadrupeds + elites;
-		for (int i = 0; i < waveSize && available > 0; ++i)
+		for (int i = 0; i < waveSize; ++i)
 		{
 			const VoidKind kind = i < quadrupeds ? VoidKind::Quadruped :
 				portal.size == 2 ? VoidKind::Ranged : VoidKind::Heavy;
+			int& slots = remaining.SlotsFor(kind);
+			if (slots <= 0)
+				continue;
+			hadCapacity = true;
 			const float angle = game.m_TotalTime + i * (2.0f * Pi / waveSize);
 			const float radius = waveSize > 3 ? 2.0f : 1.0f;
 			const WorldPoint spawn = {portal.position.x + std::cos(angle) * radius,
@@ -1449,11 +1456,13 @@ void Game::VoidPortal::UpdateAll(Game& game, float deltaSeconds, bool advancedCo
 				game.m_Enemies.push_back({spawn, health, true,
 					0.0f, spawn, angle});
 				game.m_Enemies.back().kind = kind;
-				--available;
+				--slots;
+				spawned = true;
 				game.m_NextVoidPortal = (index + 1) % game.m_VoidPortals.size();
 			}
 		}
-		if (available < beforeWave)
+		// A capped wave still counts toward the portal's next elite rotation.
+		if (spawned || !hadCapacity)
 		{
 			portal.spawnWaves = wave;
 			portal.timer = 24.0f - portal.size * 4.0f;

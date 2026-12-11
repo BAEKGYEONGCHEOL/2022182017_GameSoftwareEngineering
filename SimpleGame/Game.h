@@ -402,6 +402,32 @@ class Game
 		float patrolDetectionRadius = 0.0f;
 	};
 	VoidGatheringRules m_LevelVoidGatheringRules;
+	struct VoidPopulationLimits
+	{
+		int shared = 48;
+		int quadruped = 0;
+		int ranged = 0;
+		int heavy = 0;
+
+		static VoidPopulationLimits PerKind(int quadruped, int ranged, int heavy)
+		{
+			return {0, quadruped, ranged, heavy, true};
+		}
+
+		int& SlotsFor(VoidKind kind)
+		{
+			if (!perKind)
+				return shared;
+			switch (kind)
+			{
+				case VoidKind::Heavy: return heavy;
+				case VoidKind::Ranged: return ranged;
+				default: return quadruped;
+			}
+		}
+		bool perKind = false;
+	};
+	VoidPopulationLimits m_LevelVoidPopulationLimits;
 	std::vector<InteriorPropPlacement> m_LevelInteriorProps;
 	std::vector<Enemy> m_Enemies;
 	struct VoidPortal
@@ -459,6 +485,7 @@ class Game
 		int size = 0;
 		size_t nextPortal = 0;
 		VoidGatheringRules gathering;
+		VoidPopulationLimits populationLimits;
 		std::vector<int> tiles;
 		std::vector<InteriorPropPlacement> props;
 		std::vector<Enemy> enemies;

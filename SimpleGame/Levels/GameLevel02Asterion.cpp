@@ -6,6 +6,7 @@
 
 void Game::GenerateAsterion()
 {
+	m_LevelVoidPopulationLimits = VoidPopulationLimits::PerKind(144, 72, 36);
 	m_FirstLevelSize = 720;
 	const int half = m_FirstLevelSize / 2;
 	m_FirstLevelTiles.resize(m_FirstLevelSize * m_FirstLevelSize);
