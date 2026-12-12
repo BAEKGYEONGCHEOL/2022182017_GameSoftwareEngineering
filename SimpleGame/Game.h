@@ -120,6 +120,7 @@ struct StoryDocument
 	WorldPoint position;
 	int documentId;
 	bool read;
+	int readingOrder = -1;
 };
 
 struct LevelSurvivor
@@ -377,7 +378,11 @@ class Game
 	bool m_CoreRecovered;
 	bool m_NoctisSystemsOnline;
 	bool m_ErebusSystemsOnline;
-	bool m_TutorialRecordsRead[3];
+	int m_TutorialRecordOrder[3];
+	std::wstring m_EntryObjective;
+	float m_EntryObjectiveUntil = 0.0f;
+	void ShowEntryObjective();
+	void ReadFieldRecord(StoryDocument& document, const wchar_t* const* records);
 	bool m_SignalChecked;
 	bool m_MedicalDroneUsed;
 	bool m_Keys[256];

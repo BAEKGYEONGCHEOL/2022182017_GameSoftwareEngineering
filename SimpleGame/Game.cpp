@@ -740,7 +740,7 @@ void Game::Reset()
 	m_NoctisSystemsOnline = false;
 	m_ErebusSystemsOnline = false;
 	for (int recordIndex = 0; recordIndex < 3; ++recordIndex)
-		m_TutorialRecordsRead[recordIndex] = false;
+		m_TutorialRecordOrder[recordIndex] = -1;
 	m_SignalChecked = false;
 	m_MedicalDroneUsed = false;
 	std::memset(m_Keys, 0, sizeof(m_Keys));
@@ -900,7 +900,7 @@ void Game::Reset()
 	m_GroundStates[3].visited = true;
 	m_Player = {-52.0f, -57.0f};
 	RebuildMonitoringMapCache();
-	SetMessage(L"아스테리온 착륙 완료. 침략 기록과 공허종 증언을 조사하십시오.", 5.0f);
+	ShowEntryObjective();
 }
 
 void Game::Resize(int width, int height)
@@ -1162,7 +1162,7 @@ void Game::Update(float deltaSeconds)
 					m_Player = {-52.0f, -57.0f};
 					RebuildMonitoringMapCache();
 					m_LevelWeaponCollected = true;
-					SetMessage(std::wstring(FixedShipName(m_CurrentShip)) + L" 착륙 완료.", 5.0f);
+					ShowEntryObjective();
 				}
 				else if (m_CurrentShip == 4 && m_AsterionRouteComplete)
 				{
@@ -1187,6 +1187,7 @@ void Game::Update(float deltaSeconds)
 					m_Quest = m_NoctisSystemsOnline ? BoardPersonalShipToErebus :
 						m_CoreRecovered ? ActivateNoctisSystems : FindCore;
 					RebuildMonitoringMapCache();
+					ShowEntryObjective();
 				}
 				else if (m_CurrentShip == 2 && m_Quest == FlyToStation)
 				{
@@ -1262,22 +1263,38 @@ const wchar_t* Game::FixedShipName(int shipIndex) const
 	return L"노크티스";
 }
 
+void Game::ShowEntryObjective()
+{
+	m_EntryObjective = ObjectiveText();
+	m_EntryObjectiveUntil = m_TotalTime + 5.0f;
+}
+
+void Game::ReadFieldRecord(StoryDocument& document, const wchar_t* const* records)
+{
+	if (!document.read)
+	{
+		document.readingOrder = static_cast<int>(std::count_if(m_StoryDocuments.begin(),
+			m_StoryDocuments.end(), [](const StoryDocument& record) { return record.read; }));
+		document.read = true;
+	}
+	SetDialogue(records[document.readingOrder], document.position, 14.0f);
+}
+
 void Game::InteractWithErebus()
 {
 	if (m_CurrentShip == 3)
 	{
 		const wchar_t* records[] = {
-			L"대피 명단: 봉쇄가 시작된 날, 구조선은 환자 대신 군 수송 화물을 실었다.",
-			L"진료 일지: 채굴 구역이 확장된 뒤 보라색 조직이 배수로를 타고 병동까지 닿았다.",
-			L"현장 영상 기록: 인간 정찰대가 먼저 경계 표식을 철거하고 둥지에 진입했다.",
-			L"송신기 메모: 민간 증언과 원본 영상의 사본을 베스퍼 관제소로 보냈다."};
+			L"대피 명단 · 봉쇄 첫날: 제2병동 환자 열일곱 명이 착륙장까지 왔다. 구조선은 군 수송 화물을 싣고 떠났고, 명단에는 환자 전원이 탑승했다고 적혔다.",
+			L"진료 일지 · 봉쇄 사흘째: 보라색 조직이 폐광 배수로를 따라 병동까지 번졌다. 환자들은 침식이 시작되기 전부터 밤마다 채굴 장비 소리를 들었다고 했다.",
+			L"복구된 현장 영상: 정찰대가 경계 표식을 치운 뒤 둥지에 들어갔다. 영상 속 공허종은 알을 옮기고 있었다. 첫 발포음 직전에 인간 측 무전에서 진입 승인 암호가 들린다.",
+			L"송신기 메모: 영상 사본과 환자 증언을 베스퍼 관제소에 보냈다. 영상이 끊긴 뒤 살아남은 공허종 한 개체가 피난로에 머물고 있다. 그날의 나머지는 그 개체가 봤을 것이다."};
 		static_assert(sizeof(records) / sizeof(records[0]) == AsterionRecordCount,
 			"Every Asterion record needs text");
 		for (StoryDocument& document : m_StoryDocuments)
 			if (IsNear(document.position, 1.6f))
 			{
-				document.read = true;
-				SetDialogue(records[document.documentId], document.position, 8.0f);
+				ReadFieldRecord(document, records);
 				return;
 			}
 		if (IsNear(AsterionWitnessPosition, 2.0f))
@@ -1299,17 +1316,16 @@ void Game::InteractWithErebus()
 		if (!IsNear(document.position, 1.6f))
 			continue;
 		const wchar_t* records[] = {
-			L"현장 기록: 군은 공허종 영역으로 정찰대를 먼저 보냈다.",
-			L"피난 기록: 시민들은 첫 교전이 우리 항로 밖에서 시작됐다고 증언했다.",
-			L"통신 기록: 사건의 원본 자료는 아스테리온으로 이송됐다.",
-			L"의무 기록: 첫 환자들은 공허종이 나타나기 전에 아군의 봉쇄선에서 다쳤다.",
-			L"경비 일지: 외곽 녹지에서 공허종들이 모였다. 수가 늘자 도시 쪽으로 움직였다.",
-			L"수송 명세: 정찰대의 귀환 화물에는 출처를 지운 공허종 표본이 실려 있었다.",
-			L"관제 기록: 철수 신호로 알려진 전파에는 정찰대에 대한 진입 허가가 담겨 있었다."};
+			L"경비 교대 일지: 새벽 교대 직전 외곽 녹지에 공허종이 모였다. 관제는 첫 교전이 시내에서 시작됐다고 했지만, 경비대가 들은 첫 총성은 항로 경계 너머에서 났다.",
+			L"피난민 구술: 봉쇄선에서 손을 들었는데 경비대가 발포했다. 내 앞에 있던 사람은 우리 도시의 정비복을 입고 있었다.",
+			L"의무 기록: 가장 이른 부상 접수는 공허종 침입 경보보다 40분 앞선다. 첫 환자 셋에게서 아군 표준탄 파편을 제거했다.",
+			L"수송 명세: 경계를 넘어갔던 정찰대가 냉장 화물 두 상자를 들여왔다. 내용물은 공허종 표본이었다. 출처 칸은 긁혀 있고 수령 서명만 남아 있다.",
+			L"관제 음성 복원: 철수 지시로 분류된 전파에서 진입 허가 암호가 복원됐다. 목적 좌표는 당시 지도에 공허종 영역으로 표시돼 있었다.",
+			L"기록 담당자 메모: 전투 시작 시각을 침입 경보 이후로 고치라는 지시가 왔다. 수정 전 영상과 부상자 명부를 복사했지만, 현지 단말에서는 영상이 열리지 않는다.",
+			L"긴급 통신: 아스테리온 의료 시설이 원본 영상과 명부를 수신했다. 이곳의 기록만으로 선제 공격을 확정할 수 없다. 원본을 찾으려면 아스테리온으로 가야 한다."};
 		static_assert(sizeof(records) / sizeof(records[0]) == ErebusRecordCount,
 			"Every Erebus record needs text");
-		document.read = true;
-		SetDialogue(records[document.documentId], document.position, 8.0f);
+		ReadFieldRecord(document, records);
 		return;
 	}
 	if (AllStoryDocumentsRead() && IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
@@ -3061,12 +3077,14 @@ void Game::HandleInteraction()
 	{
 		if (m_CurrentShip != 0 || !IsNear(TutorialRecordPositions[recordIndex], 1.05f))
 			continue;
-		m_TutorialRecordsRead[recordIndex] = true;
+		if (m_TutorialRecordOrder[recordIndex] < 0)
+			m_TutorialRecordOrder[recordIndex] = static_cast<int>(std::count_if(
+				m_TutorialRecordOrder, m_TutorialRecordOrder + 3, [](int order) { return order >= 0; }));
 		const wchar_t* records[] = {
-			L"승무 기록: 누구도 이 전쟁을 원하지 않았다. 경보가 울릴 때마다 사람들은 서로의 손을 잡았다.",
-			L"보안 기록: 도시 외곽에서 공허종의 흔적이 확인됐다. 공식 보고서에는 기록되지 않았다.",
-			L"항법 기록: 에레보스의 구조 신호가 반복된다. 생존자가 있다면 아직 늦지 않았을지도 모른다."};
-		SetMessage(records[recordIndex], 5.0f);
+			L"주민 일지: 경보가 세 번 울렸다. 숲길로 나가려던 가족들을 도시 안으로 들였고, 대피소가 가득 차자 정비실을 열었다.",
+			L"보안 일지: 첫 정전 직전 외곽 도로에서 보라색 흔적을 발견했다. 중계소에는 코어가 빠져 있었고 의료 장치는 예비 전력도 끊겼다.",
+			L"항법 기록: 에레보스에서 같은 구조 신호가 반복된다. 도시 전력을 복구하면 개인 우주선으로 신호의 출처를 확인할 수 있다."};
+		SetDialogue(records[m_TutorialRecordOrder[recordIndex]], TutorialRecordPositions[recordIndex], 12.0f);
 		return;
 	}
 	if (m_CurrentShip == 0 && m_CoreRecovered && !m_SignalChecked && IsNear(SignalPosition, 1.05f))
@@ -3767,7 +3785,7 @@ std::wstring Game::InteractionText() const
 		return m_NoctisSystemsOnline ? L"[E] 의료 장치 사용" : L"[E] 의료 장치 확인";
 	for (int recordIndex = 0; recordIndex < 3; ++recordIndex)
 		if (m_CurrentShip == 0 && IsNear(TutorialRecordPositions[recordIndex], 1.05f))
-			return m_TutorialRecordsRead[recordIndex] ? L"[E] 기록 다시 읽기" : L"[E] 함선 기록 읽기";
+			return m_TutorialRecordOrder[recordIndex] >= 0 ? L"[E] 기록 다시 읽기" : L"[E] 함선 기록 읽기";
 	if (m_CurrentShip == 0 && m_CoreRecovered && !m_SignalChecked && IsNear(SignalPosition, 1.05f))
 		return L"[E] 구조 신호 조사";
 	if (m_Quest == FindCore && AllEnemiesDefeated() && IsNear(CorePosition, 1.2f))
@@ -5187,23 +5205,32 @@ void Game::RenderInterface()
 			0.75f,
 			0.80f,
 			1.0f);
-	if (m_Mode == FirstLevel && m_CurrentShip == 1 && m_ErebusHostilityWarningUntil > m_TotalTime)
+	const bool hostilityWarning = m_Mode == FirstLevel && m_CurrentShip == 1 &&
+		m_ErebusHostilityWarningUntil > m_TotalTime;
+	const bool entryObjective = (m_Mode == FirstLevel || m_Mode == OnFoot) &&
+		m_EntryObjectiveUntil > m_TotalTime;
+	if ((hostilityWarning || entryObjective) && !m_Paused)
 	{
-		const float panelWidth = std::min(580.0f, static_cast<float>(width) - 28.0f);
+		const float panelWidth = std::min(580.0f, std::max(56.0f, static_cast<float>(width) - 28.0f));
 		const auto lines = WrapTextToWidth(
-			L"당신은 너무 많은 아군을 사살했습니다. 모든 아군이 당신을 적으로 인식할 것입니다.",
+			hostilityWarning ? L"당신은 너무 많은 아군을 사살했습니다. 모든 아군이 당신을 적으로 인식할 것입니다." :
+				m_EntryObjective,
 			panelWidth - 36.0f);
 		constexpr float lineHeight = 26.0f;
 		const float textHeight = static_cast<float>(lines.size()) * lineHeight;
 		const float panelHeight = textHeight + 28.0f;
-		m_Renderer->DrawRect(0.0f, 0.0f, panelWidth, panelHeight, 0.22f, 0.015f, 0.025f, 0.76f);
+		m_Renderer->DrawRect(0.0f, 0.0f, panelWidth, panelHeight,
+			hostilityWarning ? 0.22f : 0.025f, hostilityWarning ? 0.015f : 0.10f,
+			hostilityWarning ? 0.025f : 0.24f, 0.76f);
 		m_Renderer->DrawRect(0.0f, panelHeight * 0.5f - 2.0f, panelWidth, 4.0f,
-			1.0f, 0.045f, 0.075f, 0.90f);
+			hostilityWarning ? 1.0f : 0.12f, hostilityWarning ? 0.045f : 0.60f,
+			hostilityWarning ? 0.075f : 1.0f, 0.90f);
 		float y = textHeight * 0.5f - lineHeight + 5.0f;
 		for (const std::wstring& line : lines)
 		{
 			m_Renderer->DrawString(-EstimatedTextWidth(line) * 0.5f, y, line,
-				1.0f, 0.10f, 0.15f, 0.96f);
+				hostilityWarning ? 1.0f : 0.42f, hostilityWarning ? 0.10f : 0.78f,
+				hostilityWarning ? 0.15f : 1.0f, 0.96f);
 			y -= lineHeight;
 		}
 	}
