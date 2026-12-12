@@ -73,7 +73,17 @@ struct Obstacle
 	InteriorObjectType type;
 };
 
-enum class VoidKind { Quadruped, Heavy, Ranged };
+enum class VoidKind { Quadruped, Heavy, Ranged, Queen };
+constexpr int QueenVoidMaxHealth = 125;
+constexpr float QueenVoidMeshScale = 28.0f;
+constexpr int QueenBurrowFrameCount = 14;
+constexpr float QueenBurrowFrameRate = 15.0f;
+constexpr float QueenBurrowDuration = QueenBurrowFrameCount / QueenBurrowFrameRate;
+
+constexpr int RangedVoidStatMultiplier = 2;
+constexpr int HeavyVoidStatMultiplier = 3;
+constexpr int RangedVoidMaxHealth = 5 * RangedVoidStatMultiplier;
+constexpr int HeavyVoidMaxHealth = 30 * HeavyVoidStatMultiplier;
 
 struct Enemy
 {
@@ -93,6 +103,9 @@ struct Enemy
 	VoidKind kind = VoidKind::Quadruped;
 	float walkPoseTime = 0.0f;
 	float attackPoseTime = -1.0f;
+	float bodyHalfWidth = 0.0f;
+	float bodyHalfHeight = 0.0f;
+	float burrowPoseTime = -1.0f;
 };
 
 struct Projectile
@@ -107,6 +120,8 @@ struct Projectile
 	bool charged;
 	int ownerType;
 	int ownerId;
+	bool friendlyNpcShot = false;
+	bool targetsPlayerOnly = false;
 };
 
 struct ExperienceOrb
@@ -125,6 +140,7 @@ struct StoryDocument
 
 struct LevelSurvivor
 {
+	static constexpr int VesperDirectorPattern = 10;
 	WorldPoint position;
 	int survivorId;
 	bool talked;
@@ -143,6 +159,8 @@ struct LevelSurvivor
 	WorldPoint fleeFrom = {};
 	float fleeUntil = 0.0f;
 	bool erebusReinforcement = false;
+	float guardReplacementAt = 0.0f;
+	float guardReportAt = 0.0f;
 
 	void FleeFrom(WorldPoint threat, float now)
 	{
@@ -188,6 +206,7 @@ struct NeutralNpc
 	float health;
 	float healthBarUntil = 0.0f;
 	float hitFlashUntil = 0.0f;
+	float hostileFireCooldown = 0.0f;
 };
 
 struct Asteroid
@@ -263,10 +282,73 @@ class Game
 	void UpdateErebusReinforcements(float deltaSeconds);
 	void GenerateFirstLevel();
 	void GenerateAsterion();
+	void GenerateCampaignGround();
+	void UpdateCampaignGround(float dt);
+	void InteractCampaignGround();
+	std::wstring CampaignGroundPrompt() const;
+	std::wstring CampaignGroundObjective() const;
+	const WorldPoint* CampaignGroundObjectiveTarget() const;
+	WorldPoint HeliosDockPosition() const;
+	const WorldPoint* ActiveHeliosDevice() const;
+	void DamageCampaignDefenseDevice(float damage);
+	void DrawDefenseDeviceMesh(const char* mesh, float x, float y, float scale, float hitFlashUntil);
+	void SpawnPurifierPortalClusters(int wave);
+	void GeneratePurifierDefense();
+	void UpdatePurifierDefense(float dt);
+	std::wstring PurifierDefenseObjective() const;
+	bool IsNearPurifier() const;
+	bool IsBlockedByQueen(float x, float y, float radius) const;
+	void CaptureHeliosEntry();
+	void RestartHelios(const wchar_t* reason);
+	WorldPoint HeliosGuardFacing(size_t survivorIndex) const;
+	void DrawCampaignGroundObjects();
+	void DrawPurifierBuilding();
+	int m_CampaignFriendlyKills = 0;
+	static constexpr int CampaignHostilityThreshold = 20;
+	static constexpr int CampaignRecoveryTarget = 50;
+	int m_CampaignInfamyKills = 0;
+	int m_CampaignRecoveryKills = 0;
+	float m_CampaignHostilityWarningUntil = 0.0f;
+	bool NpcsHostileToPlayer() const { return m_CampaignInfamyKills >= CampaignHostilityThreshold; }
+	void RecordFriendlyKill();
+	struct CampaignGroundProgress
+	{
+		static constexpr float HeliosDefenseSeconds = 90.0f;
+		static constexpr int HeliosDeviceMaxHealth = 500;
+		static constexpr int PurifierMaxHealth = 1000;
+		bool hostile = false;
+		bool started = false;
+		bool complete = false;
+		bool failed = false;
+		bool reported = false;
+		int entrance = 0;
+		float elapsed = 0.0f;
+		float recovery = 0.0f;
+		float purifierHealth = PurifierMaxHealth;
+		float purifierHealthBarUntil = 0.0f;
+		float purifierHitFlashUntil = 0.0f;
+		Obstacle purifierFootprint{};
+		int purifierPortalWave = 0;
+		float heliosDeviceHealth = HeliosDeviceMaxHealth;
+		float heliosDeviceHealthBarUntil = 0.0f;
+		float heliosDeviceHitFlashUntil = 0.0f;
+		float queenReturn = 0.0f;
+		int queenEmergences = 0;
+		float queenAnnouncementUntil = 0.0f;
+		float failedRestartAt = 0.0f;
+	};
+	CampaignGroundProgress m_CampaignGround[6];
+	struct HeliosEntryProgress
+	{
+		int level, experience, nextLevelExperience, statPoints, firepower, agility, vitality;
+		float maxHealth;
+		bool medicalDroneUsed;
+	};
+	HeliosEntryProgress m_HeliosEntry{};
 	class StoryCorpsePlacement
 	{
 	public:
-		static bool Place(Game& game, WorldPoint preferred, WorldPoint facing, int role);
+		static bool Place(Game& game, WorldPoint preferred, WorldPoint facing, int role, int searchRadius = 8);
 	};
 	void SwapGroundState(int ship);
 	int NearbyLandingPlanet() const;
@@ -313,6 +395,7 @@ class Game
 	ShipLevelProfile Level02AsterionProfile() const;
 	ShipLevelProfile Level03VesperProfile() const;
 	ShipLevelProfile Level04HeliosProfile() const;
+	ShipLevelProfile Level05CentralRuinProfile() const;
 	void BeginPersonalShipTravel(int destinationShip);
 	bool IsInsideSpaceBoundary(const WorldPoint& point) const;
 	ScreenPoint WorldToScreen(float x, float y, float height = 0.0f) const;
@@ -445,8 +528,9 @@ class Game
 	std::vector<Enemy> m_Enemies;
 	struct VoidPortal
 	{
-		VoidPortal(WorldPoint position, int size, int health, float timer,
-			const ModelLibrary& models);
+		VoidPortal(WorldPoint position, int size, float timer,
+			const ModelLibrary& models, bool invulnerable = false);
+		int MaxHealth() const { return size * 16; }
 		const char* MeshName() const;
 		float MeshScale() const;
 		bool IsHitBy(const WorldPoint& start, const WorldPoint& end) const;
@@ -457,12 +541,14 @@ class Game
 		WorldPoint position;
 		int size;
 		int health;
+		bool invulnerable;
 		float timer;
 		float healthBarUntil = 0.0f;
 		float hitFlashUntil = 0.0f;
 		float rebuildRemaining = 0.0f;
 		unsigned int spawnWaves = 0;
 		int clusterId = -1;
+		int defenseEntrance = -1;
 
 	  private:
 		float hitHalfWidth;
@@ -524,8 +610,6 @@ class Game
 	float m_ErebusReinforcementTimer = 0.0f;
 	int m_ErebusReinforcementsDeployed = 0;
 	int m_ErebusHostileReinforcementsDeployed = 0;
-	int m_ErebusFriendlyKills = 0;
-	float m_ErebusHostilityWarningUntil = 0.0f;
 	int m_ErebusReinforcementRoll = 0;
 	static constexpr int ErebusEngineCount = 12;
 	WorldPoint m_LevelEnginePositions[ErebusEngineCount];

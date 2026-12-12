@@ -180,6 +180,7 @@
 	<ClCompile Include="Levels\GameLevel02Asterion.cpp" />
 	<ClCompile Include="Levels\GameLevel03Vesper.cpp" />
 	<ClCompile Include="Levels\GameLevel04Helios.cpp" />
+	<ClCompile Include="Levels\GameLevel05CentralRuin.cpp" />
 	<ClCompile Include="LocalMonitoringServer.cpp" />
 	<ClCompile Include="ModelLibrary.cpp" />
 	<ClCompile Include="PrototypeRenderer.cpp" />
@@ -252,6 +253,9 @@
 	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 	</None>
 	<None Include="Data\VoidMotionMeshes.txt">
+	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+	</None>
+	<None Include="Data\FinaleMeshes.txt">
 	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 	</None>
 	<None Include="Monitoring\dashboard.html">

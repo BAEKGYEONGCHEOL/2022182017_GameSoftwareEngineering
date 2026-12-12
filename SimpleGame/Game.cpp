@@ -210,7 +210,6 @@ const WorldPoint FirstLevelPersonalShipCockpitPosition = {-57.0f, -54.0f};
 const WorldPoint AsterionWitnessPosition = {0.0f, 16.0f};
 const WorldPoint NoctisSpacePosition = {-650.0f, 300.0f};
 const WorldPoint ErebusSpacePosition = {-950.0f, 1600.0f};
-const WorldPoint StationSpacePosition = {550.0f, 3250.0f};
 // Campaign region IDs are shared by travel, landing, and quest progression.
 const struct CampaignPlanetVisual
 {
@@ -387,6 +386,8 @@ enum SurvivorPattern
 
 const wchar_t* SurvivorRoleName(int pattern)
 {
+	if (pattern == LevelSurvivor::VesperDirectorPattern)
+		return L"도시 책임자";
 	const wchar_t* names[] = {
 		L"충격 생존자",
 		L"공포에 떠는 난민",
@@ -458,6 +459,16 @@ float Length(float x, float y)
 
 std::string ElitePoseMesh(const Enemy& enemy)
 {
+	if (enemy.kind == VoidKind::Queen)
+	{
+		if (enemy.burrowPoseTime >= 0.0f)
+			return "VOID_Queen_Burrow_" + std::to_string(std::min(QueenBurrowFrameCount - 1,
+				static_cast<int>(enemy.burrowPoseTime * QueenBurrowFrameRate)));
+		if (enemy.attackPoseTime >= 0.0f)
+			return "VOID_Queen_Attack_" + std::to_string(std::min(16, static_cast<int>(enemy.attackPoseTime * 15.001f)));
+		return "VOID_Queen_Walk_" + std::to_string(enemy.moving ?
+			std::min(15, static_cast<int>(enemy.walkPoseTime * 15.0f)) : 0);
+	}
 	const bool heavy = enemy.kind == VoidKind::Heavy;
 	const std::string name = heavy ? "VOID_Shellbreaker" : "VOID_Quillcaster";
 	if (enemy.health <= 0)
@@ -519,6 +530,28 @@ float DistanceToSegment(
 	float closestX = segmentStart.x + segmentX * projection;
 	float closestY = segmentStart.y + segmentY * projection;
 	return Length(point.x - closestX, point.y - closestY);
+}
+
+bool HitsQueenBody(const Enemy& queen, WorldPoint start, WorldPoint end, float padding = 0.0f)
+{
+	const float yaw = QuantizeMeshFacing(std::atan2(queen.facingDirection.y,
+		queen.facingDirection.x) + ModelForwardAxisCorrection);
+	const float cosine = std::cos(yaw);
+	const float sine = std::sin(yaw);
+	const auto local = [&](WorldPoint point) {
+		const float x = point.x - queen.position.x;
+		const float y = point.y - queen.position.y;
+		return WorldPoint{(x * cosine + y * sine) / (queen.bodyHalfWidth + padding),
+			(-x * sine + y * cosine) / (queen.bodyHalfHeight + padding)};
+	};
+	return DistanceToSegment({0.0f, 0.0f}, local(start), local(end)) <= 1.0f;
+}
+
+bool HitsEnemy(const Enemy& enemy, const Projectile& projectile)
+{
+	if (enemy.kind == VoidKind::Queen)
+		return HitsQueenBody(enemy, projectile.previousPosition, projectile.position);
+	return Length(projectile.position.x - enemy.position.x, projectile.position.y - enemy.position.y) < 0.55f;
 }
 
 bool ResolveObstacleMesh(InteriorObjectType type, const char*& meshName, float& scale)
@@ -731,6 +764,12 @@ void Game::Reset()
 		state = {};
 	m_AsterionWitnessHeard = false;
 	m_AsterionRouteComplete = false;
+	m_CampaignFriendlyKills = 0;
+	m_CampaignInfamyKills = 0;
+	m_CampaignRecoveryKills = 0;
+	m_CampaignHostilityWarningUntil = 0.0f;
+	for (auto& progress : m_CampaignGround)
+		progress = {};
 	m_Mode = OnFoot;
 	m_LevelVoidGatheringRules = {};
 	m_LevelVoidPopulationLimits = {};
@@ -888,17 +927,19 @@ void Game::Reset()
 		for (size_t i = 0; i < m_Asteroids.size(); ++i)
 			RespawnAsteroid(m_Asteroids[i], i);
 	}
-	m_CurrentShip = 3;
-	m_TravelDestinationShip = 3;
+	m_CurrentShip = 2; // Campaign level 6: the central ruin planet.
+	m_TravelDestinationShip = m_CurrentShip;
 	m_Mode = FirstLevel;
 	m_Quest = ExploreErebus;
 	m_ShipPosition = FixedShipPosition(m_CurrentShip);
 	m_PreviousShipPosition = m_ShipPosition;
 	SwapGroundState(0);
 	m_GroundStates[0].visited = true;
-	GenerateAsterion();
-	m_GroundStates[3].visited = true;
-	m_Player = {-52.0f, -57.0f};
+	GenerateCampaignGround();
+	m_GroundStates[m_CurrentShip].visited = true;
+	const WorldPoint dock = FirstLevelPersonalShipDockPosition;
+	m_Player = {dock.x + 5.0f, dock.y};
+	m_LevelWeaponCollected = true;
 	RebuildMonitoringMapCache();
 	ShowEntryObjective();
 }
@@ -957,7 +998,7 @@ public:
 		return mesh.compare(0, sizeof("CITY_04_PowerPlant_") - 1, "CITY_04_PowerPlant_") == 0 ? Pi : 0.0f;
 	}
 
-	static void Draw(Game& game, const InteriorPropPlacement& prop)
+	static void Draw(Game& game, const InteriorPropPlacement& prop, float hitFlashUntil = 0.0f)
 	{
 		const float yaw = Yaw(prop.meshName) + prop.rotation;
 		float halfWidth = 0.0f, halfHeight = 0.0f;
@@ -978,14 +1019,23 @@ public:
 			footprint.halfWidth, footprint.halfHeight});
 		game.CreateSceneActor("CityBuilding", prop.position.x, prop.position.y, 0.0f, 1,
 			prop.position.x + prop.position.y + span,
-			[&game, prop, yaw](const ActorTransform& transform)
+			[&game, prop, yaw, hitFlashUntil](const ActorTransform& transform)
 			{
+				const ScopedHitFlash flash(game.m_Renderer, hitFlashUntil, game.m_TotalTime, 0.93f, 1.0f, 0.72f);
 				const auto groundPoint = game.WorldToScreen(transform.x, transform.y);
 				game.m_ModelLibrary.DrawMesh(game.m_Renderer, prop.meshName,
 					groundPoint.x, groundPoint.y, prop.scale, yaw);
 			})->SetVisible(true);
 	}
 };
+
+void Game::DrawPurifierBuilding()
+{
+	const auto& progress = m_CampaignGround[2];
+	BuildingRenderer::Draw(*this, {{0.0f, 0.0f}, "CITY_Purifier", 30.0f, 0.0f,
+		progress.purifierFootprint.halfWidth, progress.purifierFootprint.halfHeight},
+		progress.purifierHitFlashUntil);
+}
 
 void Game::PrecacheGameplayMeshes()
 {
@@ -1060,12 +1110,6 @@ void Game::Update(float deltaSeconds)
 	deltaSeconds = Clamp(deltaSeconds, 0.0f, 0.05f);
 	if (m_KeyPressed[27])
 		m_Paused = !m_Paused;
-	if (!m_Paused && m_Mode == Complete && m_CurrentShip == 4 &&
-		(m_KeyPressed['e'] || m_KeyPressed['E']))
-	{
-		BeginPersonalShipTravel(3);
-		return;
-	}
 	if (m_Mode == Complete && (m_KeyPressed['r'] || m_KeyPressed['R']))
 	{
 		Reset();
@@ -1104,17 +1148,45 @@ void Game::Update(float deltaSeconds)
 		if (m_PlayerHealth <= 0.0f && (m_Mode == OnFoot || m_Mode == FirstLevel))
 		{
 			waitingForPlayerRespawn = true;
-			if (m_PlayerDeathTimer <= 0.0f)
+			if (m_Mode == FirstLevel && m_CurrentShip == 5)
+				RestartHelios(L"패배 · 플레이어가 사망했습니다. 첫 진입로부터 다시 시작합니다.");
+			else if (m_CurrentShip == 2 && m_CampaignGround[2].failed)
 			{
-				m_PlayerDeathTimer = 1.35f;
-				SetMessage(L"전투복 생체 신호 소실. 의료 비콘이 회수 중입니다.", 1.35f);
+				if (m_TotalTime >= m_CampaignGround[2].failedRestartAt)
+				{
+					m_CampaignGround[2] = {};
+					m_Enemies.clear();
+					m_VoidPortals.clear();
+					m_LevelSurvivors.clear();
+					m_LevelInteriorProps.clear();
+					m_Projectiles.clear();
+					m_ExperienceOrbs.clear();
+					m_NextVoidPortal = 0;
+					m_VoidAssaultTimer = 0.0f;
+					m_PlayerDeathTimer = 0.0f;
+					m_PlayerHealth = m_PlayerMaxHealth;
+					m_DamageCooldown = m_ReloadTimer = m_DodgeTimer = m_AttackFlash = 0.0f;
+					m_DialogueTimer = 0.0f;
+					m_AmmoInMagazine = MagazineCapacity();
+					m_Player = {FirstLevelPersonalShipDockPosition.x + 5.0f, FirstLevelPersonalShipDockPosition.y};
+					GenerateCampaignGround();
+					RebuildMonitoringMapCache();
+					ShowEntryObjective();
+				}
+			}
+			else if (m_PlayerDeathTimer <= 0.0f)
+			{
+				m_PlayerDeathTimer = m_CurrentShip == 2 ? 60.0f : 1.35f;
+				SetMessage(m_CurrentShip == 2 ? L"전투복 생체 신호 소실. 60초 후 회복실에서 복귀합니다." :
+					L"전투복 생체 신호 소실. 의료 비콘이 회수 중입니다.", 4.0f);
 			}
 			else
 			{
 				m_PlayerDeathTimer -= deltaSeconds;
-				if (m_PlayerDeathTimer <= 0.0f)
+				if (m_PlayerDeathTimer <= 0.0f && !(m_CurrentShip == 2 && m_CampaignGround[2].failed))
 				{
-					m_Player = m_Mode == FirstLevel ? WorldPoint{-52.0f, -57.0f}
+					m_Player = m_CurrentShip == 2 ? WorldPoint{-4.0f, -4.0f} :
+						m_Mode == FirstLevel ? WorldPoint{-52.0f, -57.0f}
 						: WorldPoint{-23.0f, -28.0f};
 					m_PlayerHealth = m_PlayerMaxHealth;
 					if (m_Mode != FirstLevel)
@@ -1148,7 +1220,7 @@ void Game::Update(float deltaSeconds)
 				m_PreviousShipPosition = m_ShipPosition;
 				m_ShipVelocity = {0.0f, 0.0f};
 
-				if (m_CurrentShip == 1 || m_CurrentShip == 3)
+				if (m_CurrentShip != 0)
 				{
 					m_Mode = FirstLevel;
 					m_Quest = ExploreErebus;
@@ -1156,18 +1228,19 @@ void Game::Update(float deltaSeconds)
 						SwapGroundState(m_CurrentShip);
 					else if (m_CurrentShip == 1)
 						GenerateFirstLevel();
-					else
+					else if (m_CurrentShip == 3)
 						GenerateAsterion();
+					else
+						GenerateCampaignGround();
 					m_GroundStates[m_CurrentShip].visited = true;
-					m_Player = {-52.0f, -57.0f};
+					const WorldPoint dock = m_CurrentShip == 5 ? HeliosDockPosition() :
+						FirstLevelPersonalShipDockPosition;
+					m_Player = {dock.x + 5.0f, dock.y};
 					RebuildMonitoringMapCache();
 					m_LevelWeaponCollected = true;
+					if (m_CurrentShip == 5)
+						CaptureHeliosEntry();
 					ShowEntryObjective();
-				}
-				else if (m_CurrentShip == 4 && m_AsterionRouteComplete)
-				{
-					m_Mode = Complete;
-					SetMessage(L"베스퍼 착륙 완료. 지상 구역은 준비 중입니다.", 6.0f);
 				}
 				else if (m_CurrentShip == 0 && m_Quest == ReturnToNoctis)
 				{
@@ -1189,23 +1262,10 @@ void Game::Update(float deltaSeconds)
 					RebuildMonitoringMapCache();
 					ShowEntryObjective();
 				}
-				else if (m_CurrentShip == 2 && m_Quest == FlyToStation)
-				{
-					m_Mode = Complete;
-SetMessage(L"은하계의 중심 폐허 행성에 착륙했습니다. 다음 항로가 열렸습니다.", 6.0f);
-				}
-				else
-				{
-					m_Mode = OnFoot;
-					m_LevelVoidGatheringRules = {};
-					m_Player = {-23.0f, -28.0f};
-					SetMessage(m_CurrentShip == 1 ? L"난민 수송선 에레보스에 도킹했습니다."
-												  : L"연구선 노크티스로 귀환했습니다.",
-						3.0f);
-				}
 			}
 		}
-		else if (!waitingForPlayerRespawn && m_Mode == FirstLevel)
+		else if (m_Mode == FirstLevel && (!waitingForPlayerRespawn ||
+			(m_CurrentShip == 2 && !m_CampaignGround[2].failed)))
 			UpdateFirstLevel(deltaSeconds);
 	}
 
@@ -1238,7 +1298,7 @@ WorldPoint Game::FixedShipPosition(int shipIndex) const
 	if (shipIndex == 1)
 		return ErebusSpacePosition;
 	if (shipIndex == 2)
-		return StationSpacePosition;
+		return Level05CentralRuinProfile().spacePosition;
 	if (shipIndex == 3)
 		return Level02AsterionProfile().spacePosition;
 	if (shipIndex == 4)
@@ -1253,7 +1313,7 @@ const wchar_t* Game::FixedShipName(int shipIndex) const
 	if (shipIndex == 1)
 		return L"에레보스";
 	if (shipIndex == 2)
-		return L"은하계의 중심 폐허 행성";
+		return Level05CentralRuinProfile().name;
 	if (shipIndex == 3)
 		return Level02AsterionProfile().name;
 	if (shipIndex == 4)
@@ -1282,6 +1342,11 @@ void Game::ReadFieldRecord(StoryDocument& document, const wchar_t* const* record
 
 void Game::InteractWithErebus()
 {
+	if (m_CurrentShip == 2 || m_CurrentShip >= 4)
+	{
+		InteractCampaignGround();
+		return;
+	}
 	if (m_CurrentShip == 3)
 	{
 		const wchar_t* records[] = {
@@ -1375,11 +1440,11 @@ void Game::SwapGroundState(int ship)
 	state.documents.swap(m_StoryDocuments);
 }
 
-bool Game::StoryCorpsePlacement::Place(Game& game, WorldPoint preferred, WorldPoint facing, int role)
+bool Game::StoryCorpsePlacement::Place(Game& game, WorldPoint preferred, WorldPoint facing, int role, int searchRadius)
 {
 	const bool usesLevelMap = game.m_Mode == FirstLevel;
 	auto& survivors = usesLevelMap ? game.m_LevelSurvivors : game.m_TutorialSurvivors;
-	for (int ring = 0; ring <= 8; ++ring)
+	for (int ring = 0; ring <= searchRadius; ++ring)
 		for (int y = -ring; y <= ring; ++y)
 			for (int x = -ring; x <= ring; ++x)
 			{
@@ -1434,7 +1499,7 @@ void Game::CreateVoidPortals()
 	m_VoidPortals.clear();
 	if (m_Mode != FirstLevel)
 	{
-		m_VoidPortals.emplace_back(WorldPoint{13.0f, 5.0f}, 2, 16, 8.0f, m_ModelLibrary);
+		m_VoidPortals.emplace_back(WorldPoint{13.0f, 5.0f}, 2, 8.0f, m_ModelLibrary);
 		m_Enemies.clear();
 		return;
 	}
@@ -1446,7 +1511,7 @@ void Game::CreateVoidPortals()
 		if (m_Mode == FirstLevel &&
 			!IsFirstLevelAreaWalkable(position.x, position.y, 1.36f))
 			continue;
-		m_VoidPortals.emplace_back(position, size, size * 8,
+		m_VoidPortals.emplace_back(position, size,
 			2.0f * (6.0f - size + static_cast<float>(i % 5) * 0.35f), m_ModelLibrary);
 	}
 	m_Enemies.clear();
@@ -1454,6 +1519,9 @@ void Game::CreateVoidPortals()
 
 void Game::UpdateVoidPortals(float deltaSeconds)
 {
+	if (m_CurrentShip == 2 && (!m_CampaignGround[2].started ||
+		m_CampaignGround[2].complete || m_CampaignGround[2].failed))
+		return;
 	VoidPortal::UpdateAll(*this, deltaSeconds, m_Mode == FirstLevel && m_CurrentShip != 1);
 }
 
@@ -1461,19 +1529,26 @@ void Game::VoidPortal::UpdateAll(Game& game, float deltaSeconds, bool advancedCo
 {
 	auto remaining = game.m_LevelVoidPopulationLimits;
 	for (const Enemy& enemy : game.m_Enemies)
-		if (enemy.health > 0)
+		if (enemy.active && enemy.health > 0)
 			--remaining.SlotsFor(enemy.kind);
 	const size_t firstPortal = game.m_NextVoidPortal;
 	for (size_t offset = 0; offset < game.m_VoidPortals.size(); ++offset)
 	{
 		const size_t index = (firstPortal + offset) % game.m_VoidPortals.size();
 		VoidPortal& portal = game.m_VoidPortals[index];
+		if (portal.defenseEntrance >= 0)
+		{
+			const auto& defense = game.m_CampaignGround[5];
+			if (!defense.started || defense.entrance != portal.defenseEntrance ||
+				defense.elapsed >= CampaignGroundProgress::HeliosDefenseSeconds)
+				continue;
+		}
 		if (portal.health <= 0)
 		{
 			portal.rebuildRemaining -= deltaSeconds;
 			if (portal.rebuildRemaining > 0.0f)
 				continue;
-			portal.health = portal.size * 8;
+			portal.health = portal.MaxHealth();
 			portal.timer = 2.0f;
 		}
 		if (!remaining.perKind && remaining.shared <= 0)
@@ -1493,7 +1568,7 @@ void Game::VoidPortal::UpdateAll(Game& game, float deltaSeconds, bool advancedCo
 		const int waveSize = quadrupeds + elites;
 		for (int i = 0; i < waveSize; ++i)
 		{
-			const VoidKind kind = i < quadrupeds ? VoidKind::Quadruped :
+			const VoidKind kind = i >= elites ? VoidKind::Quadruped :
 				portal.size == 2 ? VoidKind::Ranged : VoidKind::Heavy;
 			int& slots = remaining.SlotsFor(kind);
 			if (slots <= 0)
@@ -1516,11 +1591,13 @@ void Game::VoidPortal::UpdateAll(Game& game, float deltaSeconds, bool advancedCo
 				!std::any_of(survivors.begin(), survivors.end(), nearby) &&
 				(game.m_Mode == FirstLevel || !std::any_of(game.m_NeutralNpcs.begin(), game.m_NeutralNpcs.end(), nearby)))
 			{
-				const int health = kind == VoidKind::Heavy ? 10 :
-					kind == VoidKind::Ranged ? 5 : game.m_Mode == FirstLevel ? 3 : 2;
+				const int health = kind == VoidKind::Heavy ? HeavyVoidMaxHealth :
+					kind == VoidKind::Ranged ? RangedVoidMaxHealth : game.m_Mode == FirstLevel ? 3 : 2;
 				game.m_Enemies.push_back({spawn, health, true,
 					0.0f, spawn, angle});
 				game.m_Enemies.back().kind = kind;
+				if (portal.defenseEntrance >= 0)
+					game.m_Enemies.back().raidRemaining = 180.0f;
 				game.m_Enemies.back().sourcePortal = static_cast<int>(index);
 				--slots;
 				spawned = true;
@@ -1540,6 +1617,8 @@ void Game::VoidPortal::UpdateAll(Game& game, float deltaSeconds, bool advancedCo
 
 void Game::VoidPortal::Damage(int amount, float now)
 {
+	if (invulnerable)
+		return;
 	health -= amount;
 	healthBarUntil = now + 3.0f;
 	hitFlashUntil = now + HitFlashDuration;
@@ -1616,9 +1695,9 @@ void Game::VoidPortal::DispatchAssault(Game& game, float deltaSeconds)
 		L"곳 / " + std::to_wstring(dispatched) + L"기", 4.0f);
 }
 
-Game::VoidPortal::VoidPortal(WorldPoint position, int size, int health, float timer,
-	const ModelLibrary& models)
-	: position(position), size(size), health(health), timer(timer)
+Game::VoidPortal::VoidPortal(WorldPoint position, int size, float timer,
+	const ModelLibrary& models, bool invulnerable)
+	: position(position), size(size), health(MaxHealth()), invulnerable(invulnerable), timer(timer)
 {
 	const float fallbackRadii[] = {0.67f, 1.24f, 1.92f};
 	hitHalfWidth = hitHalfHeight = fallbackRadii[size - 1];
@@ -1794,6 +1873,40 @@ void Game::DrawVoidPortals()
 	}
 }
 
+void Game::DamageCampaignDefenseDevice(float damage)
+{
+	auto& progress = m_CampaignGround[m_CurrentShip];
+	if (m_CurrentShip == 5)
+	{
+		progress.heliosDeviceHealth -= damage;
+		progress.heliosDeviceHealthBarUntil = m_TotalTime + 3.0f;
+		progress.heliosDeviceHitFlashUntil = m_TotalTime + HitFlashDuration;
+	}
+	else
+	{
+		progress.purifierHealth -= damage;
+		progress.purifierHealthBarUntil = m_TotalTime + 3.0f;
+		progress.purifierHitFlashUntil = m_TotalTime + HitFlashDuration;
+	}
+}
+
+void Game::DrawDefenseDeviceMesh(const char* mesh, float x, float y, float scale, float hitFlashUntil)
+{
+	const ScopedHitFlash flash(m_Renderer, hitFlashUntil, m_TotalTime, 0.93f, 1.0f, 0.72f);
+	m_ModelLibrary.DrawMesh(m_Renderer, mesh, x, y, scale);
+}
+
+bool Game::IsBlockedByQueen(float x, float y, float radius) const
+{
+	if (m_Mode != FirstLevel || m_CurrentShip != 2)
+		return false;
+	const WorldPoint point = {x, y};
+	return std::any_of(m_Enemies.begin(), m_Enemies.end(), [&](const Enemy& enemy) {
+		return enemy.kind == VoidKind::Queen && enemy.active && enemy.health > 0 &&
+			HitsQueenBody(enemy, point, point, radius);
+	});
+}
+
 void Game::DrawWorldHealthBars()
 {
 	auto draw = [this](const WorldPoint& point, float height, float health, float maximum,
@@ -1811,13 +1924,29 @@ void Game::DrawWorldHealthBars()
 			m_Renderer->DrawRect(screen.x - 18.0f + fill * 0.5f, screen.y,
 				fill, 4.0f, red, green, blue, 1.0f);
 	};
+	if (const WorldPoint* device = ActiveHeliosDevice())
+	{
+		const auto& progress = m_CampaignGround[5];
+		draw(*device, 42.0f, progress.heliosDeviceHealth, CampaignGroundProgress::HeliosDeviceMaxHealth,
+			progress.heliosDeviceHealthBarUntil, 1.0f, 1.0f, 1.0f);
+	}
+	if (m_Mode == FirstLevel && m_CurrentShip == 2)
+	{
+		const auto& progress = m_CampaignGround[2];
+		const float height = 8.0f + 30.0f * m_ModelLibrary.GetGroundedMeshHeight("CITY_Purifier", 1.0f);
+		draw({0.0f, 0.0f}, height, progress.purifierHealth, CampaignGroundProgress::PurifierMaxHealth,
+			progress.purifierHealthBarUntil, 1.0f, 1.0f, 1.0f);
+	}
 	for (const VoidPortal& portal : m_VoidPortals)
 		draw(portal.position, 8.0f + portal.MeshScale() *
 			m_ModelLibrary.GetGroundedMeshHeight(portal.MeshName(), 1.0f),
-			portal.health, portal.size * 8.0f, portal.healthBarUntil, 0.52f, 0.18f, 0.76f);
+			portal.health, static_cast<float>(portal.MaxHealth()), portal.healthBarUntil, 0.52f, 0.18f, 0.76f);
 	for (const Enemy& enemy : m_Enemies)
-		draw(enemy.position, 43.0f, enemy.health, enemy.kind == VoidKind::Heavy ? 10.0f :
-			enemy.kind == VoidKind::Ranged ? 5.0f : m_Mode == FirstLevel ? 3.0f : 2.0f,
+		if (enemy.kind != VoidKind::Queen || (enemy.active && enemy.health > 0))
+		draw(enemy.position, enemy.kind == VoidKind::Queen ?
+			8.0f + QueenVoidMeshScale * m_ModelLibrary.GetGroundedMeshHeight("VOID_Queen_Walk_0", 1.0f) : 43.0f,
+			enemy.health, enemy.kind == VoidKind::Queen ? QueenVoidMaxHealth : enemy.kind == VoidKind::Heavy ? HeavyVoidMaxHealth :
+			enemy.kind == VoidKind::Ranged ? RangedVoidMaxHealth : m_Mode == FirstLevel ? 3.0f : 2.0f,
 			enemy.healthBarUntil, 0.85f, 0.67f, 1.0f);
 	if (m_Mode == OnFoot)
 		for (const NeutralNpc& npc : m_NeutralNpcs)
@@ -1853,6 +1982,8 @@ public:
 			const float step = (4.2f + agility * 0.22f) *
 				(game.m_DodgeTimer > 0.0f ? 2.25f : 1.0f) * dt;
 			auto canStep = [&](float px, float py) {
+				if (game.IsBlockedByQueen(px, py, 0.28f))
+					return false;
 				return game.m_Mode == FirstLevel ? game.IsFirstLevelAreaWalkable(px, py, 0.28f)
 					: game.CanMoveTo(px, py);
 			};
@@ -1933,7 +2064,7 @@ public:
 	{
 		for (const Enemy& enemy : game.m_Enemies)
 		{
-			if ((!enemy.active && enemy.health > 0) ||
+			if ((!enemy.active && enemy.health > 0 && enemy.burrowPoseTime < 0.0f) ||
 				(game.m_Mode == FirstLevel && enemy.health <= 0 && enemy.healthBarUntil <= game.m_TotalTime))
 				continue;
 			game.CreateSceneActor("Void", enemy.position.x, enemy.position.y, 0.0f, 1,
@@ -1949,7 +2080,8 @@ public:
 							enemy.facingDirection.x) + ModelForwardAxisCorrection);
 						game.m_ModelLibrary.DrawMesh(game.m_Renderer,
 							ElitePoseMesh(enemy),
-							foot.x, foot.y, 19.0f, yaw, 0.0f, enemy.health > 0 ? 1.0f : 0.25f);
+							foot.x, foot.y, enemy.kind == VoidKind::Queen ? QueenVoidMeshScale : 19.0f,
+							yaw, 0.0f, enemy.health > 0 ? 1.0f : 0.25f);
 						return;
 					}
 					if (enemy.moving && enemy.health > 0 && attack == 0.0f)
@@ -1972,13 +2104,28 @@ public:
 void Game::UpdateGroundCharacters(float dt)
 {
 	using Clock = std::chrono::steady_clock;
-	PlayerCharacter::Update(*this, dt);
+	if (m_PlayerHealth > 0.0f)
+		PlayerCharacter::Update(*this, dt);
+	if (m_Mode == FirstLevel && (m_CurrentShip == 2 || m_CurrentShip >= 4))
+		UpdateCampaignGround(dt);
+	if (m_Mode == FirstLevel && m_CurrentShip == 2 && m_CampaignGround[2].failed)
+		return;
 	const auto start = Clock::now();
 	VoidCharacter::Update(*this, dt);
 	const auto afterVoid = Clock::now();
 	HumanCharacter::Update(*this, dt);
 	const auto afterHuman = Clock::now();
 	UpdateProjectiles(dt);
+	if (m_Mode == FirstLevel && m_CurrentShip == 5)
+	{
+		const bool deviceDestroyed = m_CampaignGround[5].heliosDeviceHealth <= 0.0f;
+		if (deviceDestroyed || m_PlayerHealth <= 0.0f)
+		{
+			RestartHelios(deviceDestroyed ? L"패배 · 진입로 장치가 파괴되었습니다. 첫 진입로부터 다시 시작합니다." :
+				L"패배 · 플레이어가 사망했습니다. 첫 진입로부터 다시 시작합니다.");
+			return;
+		}
+	}
 	if (m_Mode == OnFoot && m_CurrentShip == 0 && m_Quest == FindCore)
 		m_NoctisCombatCleared = AllEnemiesDefeated();
 	m_EnemyAiTimeMs = std::chrono::duration<double, std::milli>(afterVoid - start).count();
@@ -2062,70 +2209,114 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 			enemy.joinedAssault = HasNearbyLivingVoidCount(game.m_Enemies, enemy.position,
 				gathering.gatheringRadius, gathering.requiredCount);
 		const bool awaitingGathering = usesGathering && !enemy.joinedAssault;
-		const bool hasCombatTarget = enemy.raidRemaining > 0.0f ? targetDistance < 1.0e9f :
-			targetDistance <= (awaitingGathering ? gathering.patrolDetectionRadius : detectionRadius);
+		constexpr float queenAttackRange = 14.0f;
+		const bool queen = enemy.kind == VoidKind::Queen;
+		const bool defendingPurifier = game.m_Mode == FirstLevel && game.m_CurrentShip == 2 &&
+			game.m_CampaignGround[2].started && !game.m_CampaignGround[2].complete &&
+			!game.m_CampaignGround[2].failed;
+		const bool queenHasNearbyDefender = queen && defendingPurifier && targetDistance <= queenAttackRange;
+		const WorldPoint* heliosDevice = game.ActiveHeliosDevice();
+		if (heliosDevice && targetDistance > 5.0f)
+		{
+			target = *heliosDevice;
+			targetDistance = Length(target.x - enemy.position.x, target.y - enemy.position.y);
+			targetType = 3;
+		}
+		else if (defendingPurifier && targetDistance > (queen ? queenAttackRange : 5.0f))
+		{
+			target = {0.0f, 0.0f};
+			targetDistance = Length(enemy.position.x, enemy.position.y);
+			targetType = 3;
+		}
+		const bool hasCombatTarget = targetType == 3 || queenHasNearbyDefender ||
+			(enemy.raidRemaining > 0.0f ? targetDistance < 1.0e9f :
+				targetDistance <= (awaitingGathering ? gathering.patrolDetectionRadius : detectionRadius));
 		if (hasCombatTarget && targetType == 1)
 			survivors[targetIndex].FleeFrom(enemy.position, game.m_TotalTime);
-		float movementSpeed = enemy.kind == VoidKind::Heavy ? 0.8f : 1.15f;
+		constexpr float voidMovementMultiplier = 2.0f;
+		const float baseMovementSpeed = !hasCombatTarget ? 0.58f :
+			enemy.kind == VoidKind::Heavy ? 0.8f : 1.15f;
+		const float movementSpeed = baseMovementSpeed * voidMovementMultiplier;
 		if (!hasCombatTarget)
 		{
 			enemy.wanderPhase += deltaSeconds * 0.42f;
 			const float wanderRadius = !awaitingGathering && i % 3 == 0 ? 9.0f : 4.0f;
 			target = {enemy.homePosition.x + std::cos(enemy.wanderPhase) * wanderRadius,
 				enemy.homePosition.y + std::sin(enemy.wanderPhase * 0.83f) * wanderRadius};
-			movementSpeed = 0.58f;
 		}
 
 		float dx = target.x - enemy.position.x;
 		float dy = target.y - enemy.position.y;
 		float distance = Length(dx, dy);
-		const float attackRange = hasCombatTarget && enemy.kind == VoidKind::Ranged ? 8.0f :
+		float attackDistance = distance;
+		if (targetType == 3 && game.m_CurrentShip == 2)
+		{
+			const auto& footprint = game.m_CampaignGround[2].purifierFootprint;
+			attackDistance = Length(std::max(0.0f, std::fabs(dx) - footprint.halfWidth),
+				std::max(0.0f, std::fabs(dy) - footprint.halfHeight));
+		}
+		const bool ranged = queen || enemy.kind == VoidKind::Ranged;
+		const float attackRange = hasCombatTarget && ranged ? (queen ? queenAttackRange : 8.0f) :
 			enemy.kind == VoidKind::Heavy ? 1.0f : 0.65f;
 		bool eliteStrike = false;
 		if (enemy.kind != VoidKind::Quadruped)
 		{
 			if (enemy.attackPoseTime >= 0.0f)
 			{
-				const float impactTime = (enemy.kind == VoidKind::Heavy ? 14.0f : 10.0f) / 30.0f;
+				const float impactTime = (queen ? 12.0f : enemy.kind == VoidKind::Heavy ? 14.0f : 10.0f) / 30.0f;
 				const float previous = enemy.attackPoseTime;
 				enemy.attackPoseTime += deltaSeconds;
 				eliteStrike = previous < impactTime && enemy.attackPoseTime >= impactTime;
-				if (enemy.attackPoseTime >= 1.0f)
+				if (enemy.attackPoseTime >= (queen ? 32.0f / 30.0f : 1.0f))
 					enemy.attackPoseTime = -1.0f;
-				if (!eliteStrike || !hasCombatTarget || distance > attackRange)
+				if (!eliteStrike || !hasCombatTarget || attackDistance > attackRange)
 					continue;
 			}
-			else if (hasCombatTarget && distance <= attackRange && enemy.attackCooldown <= 0.0f)
+			else if (hasCombatTarget && attackDistance <= attackRange && enemy.attackCooldown <= 0.0f)
 			{
 				if (distance > 0.001f)
 					enemy.facingDirection = {dx / distance, dy / distance};
 				enemy.attackPoseTime = 0.0f;
-				enemy.attackCooldown = enemy.kind == VoidKind::Heavy ? 1.3f : 1.6f;
+				enemy.attackCooldown = queen ? 2.4f : enemy.kind == VoidKind::Heavy ? 1.3f : 1.6f;
 				continue;
 			}
 		}
-		if (hasCombatTarget && enemy.kind == VoidKind::Ranged && distance <= attackRange &&
+		if (hasCombatTarget && ranged && attackDistance <= attackRange &&
 			distance > 0.001f && eliteStrike)
 		{
 			enemy.facingDirection = {dx / distance, dy / distance};
-			game.m_Projectiles.push_back({enemy.position, enemy.position,
-				{dx / distance * 7.0f, dy / distance * 7.0f}, 2.0f, 0.0f, 9.0f,
-				12, false, ProjectileOwnerVoid, -1});
+			const float heading = std::atan2(dy, dx);
+			for (int lane = queen ? -1 : 0; lane <= (queen ? 1 : 0); ++lane)
+			{
+				const float angle = heading + lane * Pi / 6.0f;
+				const WorldPoint direction = {std::cos(angle), std::sin(angle)};
+				for (int shot = 0; shot < (queen ? 3 : 1); ++shot)
+				{
+					const float spacing = shot * 0.55f;
+					const WorldPoint origin = {enemy.position.x + direction.x * spacing,
+						enemy.position.y + direction.y * spacing};
+					game.m_Projectiles.push_back({origin, origin,
+						{direction.x * 7.0f, direction.y * 7.0f}, queen ? 3.0f : 2.0f, 0.0f,
+						queen ? 19.0f : 9.0f, queen ? 9 : 12 * RangedVoidStatMultiplier,
+						false, ProjectileOwnerVoid, static_cast<int>(enemy.kind)});
+				}
+			}
 			continue;
 		}
-		if (distance > attackRange)
+		if (attackDistance > attackRange)
 		{
+			const float bodyRadius = queen ? std::max(enemy.bodyHalfWidth, enemy.bodyHalfHeight) : 0.36f;
 			enemy.facingDirection = {dx / distance, dy / distance};
 			enemy.moving = true;
 			float nextX = enemy.position.x + dx / distance * movementSpeed * deltaSeconds;
 			float nextY = enemy.position.y + dy / distance * movementSpeed * deltaSeconds;
 			const WorldPoint previous = enemy.position;
 			if ((game.m_Mode == FirstLevel &&
-					game.IsFirstLevelAreaWalkable(nextX, enemy.position.y, 0.36f)) ||
+					game.IsFirstLevelAreaWalkable(nextX, enemy.position.y, bodyRadius)) ||
 				(game.m_Mode != FirstLevel && game.CanMoveTo(nextX, enemy.position.y, 0.36f)))
 				enemy.position.x = nextX;
 			if ((game.m_Mode == FirstLevel &&
-					game.IsFirstLevelAreaWalkable(enemy.position.x, nextY, 0.36f)) ||
+					game.IsFirstLevelAreaWalkable(enemy.position.x, nextY, bodyRadius)) ||
 				(game.m_Mode != FirstLevel && game.CanMoveTo(enemy.position.x, nextY, 0.36f)))
 				enemy.position.y = nextY;
 			if (enemy.position.x == previous.x && enemy.position.y == previous.y)
@@ -2135,7 +2326,7 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 				{
 					const WorldPoint detour = {previous.x - dy / distance * step * side,
 						previous.y + dx / distance * step * side};
-					if (game.m_Mode == FirstLevel ? game.IsFirstLevelAreaWalkable(detour.x, detour.y, 0.36f)
+					if (game.m_Mode == FirstLevel ? game.IsFirstLevelAreaWalkable(detour.x, detour.y, bodyRadius)
 											 : game.CanMoveTo(detour.x, detour.y, 0.36f))
 					{
 						enemy.position = detour;
@@ -2147,7 +2338,7 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 			enemy.moving = enemy.position.x != previous.x || enemy.position.y != previous.y;
 			if (enemy.moving)
 				enemy.walkPoseTime = std::fmod(enemy.walkPoseTime + deltaSeconds,
-					enemy.kind == VoidKind::Heavy ? 1.2f : enemy.kind == VoidKind::Ranged ? 0.8f : 0.4f);
+					queen ? 32.0f / 30.0f : enemy.kind == VoidKind::Heavy ? 1.2f : enemy.kind == VoidKind::Ranged ? 0.8f : 0.4f);
 		}
 		else if (hasCombatTarget && (eliteStrike ||
 			(enemy.kind == VoidKind::Quadruped && enemy.attackCooldown <= 0.0f)))
@@ -2156,7 +2347,7 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 			{
 				if (game.m_DamageCooldown > 0.0f || game.m_DodgeTimer > 0.0f)
 					continue;
-				game.m_PlayerHealth -= enemy.kind == VoidKind::Heavy ? 30.0f : 18.0f;
+				game.m_PlayerHealth -= enemy.kind == VoidKind::Heavy ? 30.0f * HeavyVoidStatMultiplier : 18.0f;
 				game.m_PlayerHitFlashUntil = game.m_TotalTime + HitFlashDuration;
 				game.m_DamageCooldown = 0.8f;
 				game.SetMessage(L"공허종과 접촉했습니다. 계속 움직이십시오.", 1.4f);
@@ -2164,7 +2355,8 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 			else if (targetType == 1 && targetIndex >= 0)
 			{
 				LevelSurvivor& survivor = survivors[targetIndex];
-				const float voidDamage = survivor.confused ? 0.5f : 1.0f;
+				const float voidDamage = (survivor.confused ? 0.5f : 1.0f) *
+					(enemy.kind == VoidKind::Heavy ? HeavyVoidStatMultiplier : 1);
 				survivor.health -= voidDamage;
 				survivor.healthBarUntil = game.m_TotalTime + 3.0f;
 				survivor.hitFlashUntil = game.m_TotalTime + HitFlashDuration;
@@ -2175,10 +2367,13 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 										  : L"공허종의 공격으로 생존자가 사망했습니다.",
 					1.6f);
 			}
+			else if (targetType == 3)
+				game.DamageCampaignDefenseDevice(enemy.kind == VoidKind::Heavy ?
+					12.0f * HeavyVoidStatMultiplier : 5.0f);
 			else if (targetType == 2 && targetIndex >= 0)
 			{
 				NeutralNpc& npc = game.m_NeutralNpcs[targetIndex];
-				npc.health -= 1.0f;
+				npc.health -= enemy.kind == VoidKind::Heavy ? HeavyVoidStatMultiplier : 1;
 				npc.healthBarUntil = game.m_TotalTime + 3.0f;
 				npc.hitFlashUntil = game.m_TotalTime + HitFlashDuration;
 				npc.dead = npc.health <= 0.0f;
@@ -2191,7 +2386,8 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 		}
 	}
 
-	if (game.m_PlayerHealth <= 25.0f && !game.m_MedicalDroneUsed)
+	if (game.m_PlayerHealth <= 25.0f && !game.m_MedicalDroneUsed && game.m_CurrentShip != 2 &&
+		(game.m_CurrentShip != 5 || game.m_PlayerHealth > 0.0f))
 	{
 		game.m_MedicalDroneUsed = true;
 		game.m_PlayerHealth = 70.0f;
@@ -2244,10 +2440,13 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 	for (size_t survivorIndex = 0; survivorIndex < survivors.size(); ++survivorIndex)
 	{
 		LevelSurvivor& survivor = survivors[survivorIndex];
-		if (survivor.health <= 0)
+		if (survivor.health <= 0 || survivor.guardReportAt > game.m_TotalTime)
 			continue;
 
-		const bool fleeing = !survivor.erebusReinforcement && !survivor.confused &&
+		const bool withdrawing = game.m_Mode == FirstLevel && game.m_CurrentShip == 2 &&
+			!game.NpcsHostileToPlayer() && game.m_CampaignInfamyKills >= 5 &&
+			game.m_PlayerHealth > 0.0f && game.m_PlayerHealth < 35.0f;
+		const bool fleeing = (!survivor.erebusReinforcement || withdrawing) && !survivor.confused &&
 			survivor.fleeUntil > game.m_TotalTime;
 		if (!fleeing && !survivor.erebusReinforcement && game.m_Mode == FirstLevel && Length(game.m_Player.x - survivor.position.x,
 				game.m_Player.y - survivor.position.y) > 36.0f)
@@ -2274,9 +2473,27 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 		}
 		const bool followsSquadLeader =
 			survivor.squadId >= 0 && squadLeaderIndex != survivorIndex;
-		if (fleeing || survivor.pattern == SurvivorSearching || survivor.pattern == SurvivorMedic ||
+		const bool holdsHeliosPost = game.m_Mode == FirstLevel && game.m_CurrentShip == 5;
+		const bool holdsVesperPost = game.m_Mode == FirstLevel && game.m_CurrentShip == 4 &&
+			survivor.pattern == SurvivorGuard;
+		const bool holdsPurifierPost = game.m_Mode == FirstLevel && game.m_CurrentShip == 2 &&
+			survivor.pattern == SurvivorGuard && survivor.erebusReinforcement && !withdrawing;
+		const bool isVesperDirector = survivor.pattern == LevelSurvivor::VesperDirectorPattern;
+		if (holdsHeliosPost)
+			survivor.aimDirection = game.HeliosGuardFacing(survivorIndex);
+		if (holdsVesperPost)
+			survivor.aimDirection = survivor.homePosition;
+		if (holdsPurifierPost)
+		{
+			const auto home = survivor.homePosition;
+			survivor.aimDirection = std::fabs(home.x) > std::fabs(home.y) ?
+				WorldPoint{home.x > 0.0f ? 1.0f : -1.0f, 0.0f} :
+				WorldPoint{0.0f, home.y > 0.0f ? 1.0f : -1.0f};
+		}
+		if (!holdsHeliosPost && !holdsVesperPost && !holdsPurifierPost && !isVesperDirector &&
+			(fleeing || survivor.pattern == SurvivorSearching || survivor.pattern == SurvivorMedic ||
 			survivor.pattern == SurvivorSignalAnalyst || survivor.pattern == SurvivorGuard ||
-			survivor.squadId >= 0)
+			survivor.squadId >= 0))
 		{
 			float targetX = survivor.homePosition.x;
 			float targetY = survivor.homePosition.y;
@@ -2337,6 +2554,8 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 						if (nextDistance < 0.72f && nextDistance <= currentDistance)
 							return false;
 					}
+					if (game.IsBlockedByQueen(x, y, 0.28f))
+						return false;
 					return game.m_Mode == FirstLevel ? game.IsFirstLevelAreaWalkable(x, y, 0.28f)
 												: game.CanMoveTo(x, y, 0.28f);
 				};
@@ -2364,7 +2583,8 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 			}
 		}
 
-		if (fleeing || !survivor.armed)
+		const bool hostileToPlayer = game.NpcsHostileToPlayer();
+		if (!hostileToPlayer && (fleeing || !survivor.armed))
 			continue;
 
 		WorldPoint nearestEnemy = game.m_Player;
@@ -2498,8 +2718,10 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 		}
 
 		const float firingRange = survivor.erebusReinforcement ? 8.5f : 10.0f;
-		if (game.m_Mode == FirstLevel && game.m_ErebusFriendlyKills >= 20 &&
-			survivor.confused && game.m_PlayerHealth > 0.0f)
+		if (hostileToPlayer)
+			targetDistance = 1.0e9f;
+		if ((hostileToPlayer || (game.m_Mode == FirstLevel && game.m_CurrentShip == 4 &&
+			game.m_CampaignGround[4].hostile && survivor.confused)) && game.m_PlayerHealth > 0.0f)
 		{
 			const float playerDistance = Length(game.m_Player.x - survivor.position.x,
 				game.m_Player.y - survivor.position.y);
@@ -2535,9 +2757,24 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 			1,
 			false,
 			ProjectileOwnerSurvivor,
-			static_cast<int>(survivorIndex)});
+			static_cast<int>(survivorIndex), !survivor.confused && !hostileToPlayer, hostileToPlayer});
 		survivor.fireCooldown = 1.15f + survivor.fear * 0.7f;
 	}
+	if (game.m_Mode == OnFoot && game.NpcsHostileToPlayer() && game.m_PlayerHealth > 0.0f)
+		for (auto& npc : game.m_NeutralNpcs)
+		{
+			if (npc.dead || npc.health <= 0.0f)
+				continue;
+			npc.hostileFireCooldown -= deltaSeconds;
+			const float dx = game.m_Player.x - npc.position.x;
+			const float dy = game.m_Player.y - npc.position.y;
+			const float distance = Length(dx, dy);
+			if (distance <= 0.01f || distance > 8.5f || npc.hostileFireCooldown > 0.0f)
+				continue;
+			game.m_Projectiles.push_back({npc.position, npc.position, {8.5f * dx / distance, 8.5f * dy / distance},
+				1.0f, 0.0f, 8.5f, 1, false, ProjectileOwnerSurvivor, -1, false, true});
+			npc.hostileFireCooldown = 1.15f;
+		}
 }
 
 int Game::MagazineCapacity() const
@@ -2600,6 +2837,16 @@ void Game::HandleAttack()
 		-1});
 }
 
+void Game::RecordFriendlyKill()
+{
+	++m_CampaignFriendlyKills;
+	if (!NpcsHostileToPlayer() && ++m_CampaignInfamyKills == CampaignHostilityThreshold)
+	{
+		m_CampaignRecoveryKills = 0;
+		m_CampaignHostilityWarningUntil = m_TotalTime + 10.0f;
+	}
+}
+
 void Game::UpdateProjectiles(float deltaSeconds)
 {
 	for (size_t projectileIndex = 0; projectileIndex < m_Projectiles.size();)
@@ -2615,7 +2862,32 @@ void Game::UpdateProjectiles(float deltaSeconds)
 		bool remove =
 			projectile.life <= 0.0f || projectile.distanceTravelled >= projectile.maximumDistance;
 
-		if (m_Mode == FirstLevel &&
+		const WorldPoint purifier = {0.0f, 0.0f};
+		const WorldPoint* defenseDevice = ActiveHeliosDevice();
+		const bool defendingPurifier = m_Mode == FirstLevel && m_CurrentShip == 2 &&
+			m_CampaignGround[2].started && !m_CampaignGround[2].complete && !m_CampaignGround[2].failed;
+		if (defendingPurifier)
+			defenseDevice = &purifier;
+		float deviceHitTime = 0.0f;
+		float deviceExitTime = 1.0f;
+		const auto clipAxis = [&](float start, float end, float extent) {
+			const float delta = end - start;
+			if (std::fabs(delta) < 0.0001f)
+				return std::fabs(start) <= extent;
+			const float a = (-extent - start) / delta;
+			const float b = (extent - start) / delta;
+			deviceHitTime = std::max(deviceHitTime, std::min(a, b));
+			deviceExitTime = std::min(deviceExitTime, std::max(a, b));
+			return deviceHitTime <= deviceExitTime;
+		};
+		const auto& footprint = m_CampaignGround[2].purifierFootprint;
+		const bool strikesDefenseDevice = !remove && defenseDevice &&
+			projectile.ownerType == ProjectileOwnerVoid &&
+			(defendingPurifier ?
+				clipAxis(projectile.previousPosition.x - footprint.x, projectile.position.x - footprint.x, footprint.halfWidth) &&
+				clipAxis(projectile.previousPosition.y - footprint.y, projectile.position.y - footprint.y, footprint.halfHeight) :
+				DistanceToSegment(*defenseDevice, projectile.previousPosition, projectile.position) < 1.2f);
+		if (m_Mode == FirstLevel && !strikesDefenseDevice &&
 			!IsFirstLevelAreaWalkable(projectile.position.x, projectile.position.y, 0.08f))
 			remove = true;
 		if (m_Mode == OnFoot &&
@@ -2626,8 +2898,8 @@ void Game::UpdateProjectiles(float deltaSeconds)
 		{
 			const WorldPoint* target = nullptr;
 			float nearest = 0.0f;
-			auto consider = [&](const WorldPoint& point) {
-				if (DistanceToSegment(point, projectile.previousPosition, projectile.position) >= 0.5f)
+			auto consider = [&](const WorldPoint& point, float radius = 0.5f) {
+				if (DistanceToSegment(point, projectile.previousPosition, projectile.position) >= radius)
 					return false;
 				const float distance = Length(point.x - projectile.previousPosition.x,
 					point.y - projectile.previousPosition.y);
@@ -2644,9 +2916,17 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			for (LevelSurvivor& npc : survivors)
 				if (npc.health > 0.0f && consider(npc.position))
 					hitNpc = &npc;
-			if (hitNpc)
+			if (strikesDefenseDevice && (defendingPurifier ?
+				(!target || Length(movementX, movementY) * deviceHitTime <= nearest) :
+				consider(*defenseDevice, 1.2f)))
 			{
-				hitNpc->health -= hitNpc->confused ? 0.5f : 1.0f;
+				DamageCampaignDefenseDevice(static_cast<float>(projectile.damage));
+				remove = true;
+			}
+			else if (hitNpc)
+			{
+				hitNpc->health -= (hitNpc->confused ? 0.5f : 1.0f) *
+					(projectile.ownerId == static_cast<int>(VoidKind::Ranged) ? RangedVoidStatMultiplier : 1);
 				hitNpc->healthBarUntil = m_TotalTime + 3.0f;
 				hitNpc->hitFlashUntil = m_TotalTime + HitFlashDuration;
 				hitNpc->fear = 1.0f;
@@ -2664,7 +2944,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			}
 		}
 
-		if (!remove && (projectile.ownerType == ProjectileOwnerPlayer ||
+		if (!remove && !projectile.targetsPlayerOnly && (projectile.ownerType == ProjectileOwnerPlayer ||
 			projectile.ownerType == ProjectileOwnerSurvivor))
 		{
 			VoidPortal* closest = nullptr;
@@ -2696,18 +2976,26 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			++enemyIndex)
 		{
 			Enemy& enemy = m_Enemies[enemyIndex];
-			if (enemy.active && enemy.health > 0 &&
-				Length(projectile.position.x - enemy.position.x,
-					projectile.position.y - enemy.position.y) < 0.55f)
+			if (enemy.active && enemy.health > 0 && HitsEnemy(enemy, projectile))
 			{
-				enemy.health -= projectile.damage;
+				enemy.health -= enemy.kind == VoidKind::Queen ? 1 : projectile.damage;
 				enemy.healthBarUntil = m_TotalTime + 3.0f;
 				enemy.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				remove = true;
 				if (enemy.health <= 0)
 				{
 					enemy.active = false;
-					AwardExperience(25, enemy.position);
+					AwardExperience(enemy.kind == VoidKind::Ranged ? 75 :
+						enemy.kind == VoidKind::Heavy ? 125 : 25, enemy.position);
+					if (NpcsHostileToPlayer() && ++m_CampaignRecoveryKills >= CampaignRecoveryTarget)
+					{
+						m_CampaignInfamyKills = 0;
+						m_CampaignHostilityWarningUntil = 0.0f;
+						for (auto& shot : m_Projectiles)
+							if (shot.targetsPlayerOnly)
+								shot.life = 0.0f;
+						SetMessage(L"공허종 50마리를 처치했습니다. 생존자들이 적대 태세를 해제합니다.", 5.0f);
+					}
 				}
 				if (m_Mode != FirstLevel && AllEnemiesDefeated())
 					SetMessage(L"구역이 확보되었습니다. 전력 코어를 회수하십시오.", 2.5f);
@@ -2732,9 +3020,9 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				}
 
 				const bool wasHostile = survivor.confused;
-				const bool killedFriendly = m_Mode == FirstLevel && m_CurrentShip == 1 && !wasHostile &&
-					projectile.damage >= survivor.health && m_ErebusFriendlyKills < 20;
 				survivor.health -= projectile.damage;
+				if (!wasHostile && survivor.health <= 0.0f)
+					RecordFriendlyKill();
 				survivor.healthBarUntil = m_TotalTime + 3.0f;
 				survivor.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				survivor.fear = 1.0f;
@@ -2747,16 +3035,6 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					SetMessage(L"적대 생존자를 제압했습니다. 어쩔 수 없는 선택이었습니다.", 2.2f);
 				else
 					SetMessage(L"아군을 계속 사살하면 당신에 대한 인식이 변할 것입니다.", 2.2f);
-				if (killedFriendly && ++m_ErebusFriendlyKills == 20)
-				{
-					m_ErebusHostilityWarningUntil = m_TotalTime + 10.0f;
-					for (LevelSurvivor& npc : survivors)
-						if (npc.health > 0.0f)
-						{
-							npc.armed = true;
-							npc.confused = true;
-						}
-				}
 			}
 		}
 		if (m_Mode == OnFoot && projectile.ownerType == ProjectileOwnerPlayer && !remove)
@@ -2771,6 +3049,8 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				npc.healthBarUntil = m_TotalTime + 3.0f;
 				npc.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				npc.dead = npc.health <= 0.0f;
+				if (npc.dead)
+					RecordFriendlyKill();
 				remove = true;
 				SetMessage(npc.dead ? L"아군을 계속 사살하면 당신에 대한 인식이 변할 것입니다."
 								 : L"승무원이 총격으로 부상했습니다.",
@@ -2783,14 +3063,12 @@ void Game::UpdateProjectiles(float deltaSeconds)
 		{
 			std::vector<LevelSurvivor>& survivors =
 				m_Mode == FirstLevel ? m_LevelSurvivors : m_TutorialSurvivors;
-			for (size_t enemyIndex = 0; enemyIndex < m_Enemies.size() && !remove; ++enemyIndex)
+			for (size_t enemyIndex = 0; !projectile.targetsPlayerOnly && enemyIndex < m_Enemies.size() && !remove; ++enemyIndex)
 			{
 				Enemy& enemy = m_Enemies[enemyIndex];
-				if (!enemy.active || enemy.health <= 0 ||
-					Length(projectile.position.x - enemy.position.x,
-						projectile.position.y - enemy.position.y) >= 0.55f)
+				if (!enemy.active || enemy.health <= 0 || !HitsEnemy(enemy, projectile))
 					continue;
-				enemy.health -= projectile.damage;
+				enemy.health -= enemy.kind == VoidKind::Queen ? 1 : projectile.damage;
 				enemy.healthBarUntil = m_TotalTime + 3.0f;
 				enemy.hitFlashUntil = m_TotalTime + HitFlashDuration;
 				remove = true;
@@ -2800,7 +3078,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 										: L"경비대원이 공허종을 제거했습니다.",
 					1.4f);
 			}
-			if (!remove &&
+			if (!remove && !projectile.friendlyNpcShot &&
 				Length(projectile.position.x - m_Player.x, projectile.position.y - m_Player.y) < 0.5f)
 			{
 				m_PlayerHealth -= 9.0f;
@@ -2811,14 +3089,14 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			}
 
 			for (size_t survivorIndex = 0;
-				survivorIndex < survivors.size() && !remove;
+				!projectile.targetsPlayerOnly && survivorIndex < survivors.size() && !remove;
 				++survivorIndex)
 			{
 				if (static_cast<int>(survivorIndex) == projectile.ownerId)
 					continue;
 
 				LevelSurvivor& survivor = survivors[survivorIndex];
-				if (survivor.health <= 0 ||
+				if (survivor.health <= 0 || (projectile.friendlyNpcShot && !survivor.confused) ||
 					Length(projectile.position.x - survivor.position.x,
 						projectile.position.y - survivor.position.y) >= 0.5f)
 				{
@@ -2838,7 +3116,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				remove = true;
 				SetMessage(L"피아식별 실패로 생존자 사이에 총격이 발생했습니다.", 2.0f);
 			}
-			if (m_Mode == OnFoot)
+			if (m_Mode == OnFoot && !projectile.friendlyNpcShot && !projectile.targetsPlayerOnly)
 			{
 				for (size_t npcIndex = 0; npcIndex < m_NeutralNpcs.size() && !remove; ++npcIndex)
 				{
@@ -2971,7 +3249,8 @@ bool Game::IsBlockedByInteriorFixture(
 		return true;
 
 	const WorldPoint dockPosition = firstLevel ?
-		FirstLevelPersonalShipDockPosition : TutorialPersonalShipDockPosition;
+		(m_CurrentShip == 5 ? HeliosDockPosition() : FirstLevelPersonalShipDockPosition) :
+		TutorialPersonalShipDockPosition;
 	Obstacle landedShip = {};
 	landedShip.x = dockPosition.x;
 	landedShip.y = dockPosition.y;
@@ -3348,6 +3627,8 @@ std::wstring Game::ObjectiveText() const
 			: L"은하계의 중심 폐허 행성 착륙: 다음 장으로 이어지는 항로를 확보했습니다";
 	if (m_Mode == FirstLevel)
 	{
+		if (m_CurrentShip == 2 || m_CurrentShip >= 4)
+			return CampaignGroundObjective();
 		if (m_CurrentShip == 3)
 			return AllStoryDocumentsRead() && m_AsterionWitnessHeard ?
 				L"아스테리온 · 개인 우주선에서 베스퍼로 출항 [E]" :
@@ -3393,6 +3674,8 @@ std::vector<std::wstring> Game::ObjectiveLines() const
 	}
 	if (m_Mode == FirstLevel)
 	{
+		if (m_CurrentShip == 2 || m_CurrentShip >= 4)
+			return {CampaignGroundObjective()};
 		const auto read = std::count_if(m_StoryDocuments.begin(), m_StoryDocuments.end(),
 			[](const StoryDocument& document) { return document.read; });
 		return {
@@ -3606,7 +3889,7 @@ std::string Game::BuildMonitoringJson() const
 			firstMob = false;
 			json << "{\"id\":" << JsonString((std::string(region) + "_void_") + std::to_string(index))
 				 << ",\"region\":" << JsonString(region)
-				 << ",\"health\":" << enemy.health << ",\"maxHealth\":" << (enemy.kind == VoidKind::Heavy ? 10 : enemy.kind == VoidKind::Ranged ? 5 : defaultHealth)
+				 << ",\"health\":" << enemy.health << ",\"maxHealth\":" << (enemy.kind == VoidKind::Heavy ? HeavyVoidMaxHealth : enemy.kind == VoidKind::Ranged ? RangedVoidMaxHealth : defaultHealth)
 				 << ",\"position\":{\"x\":" << enemy.position.x << ",\"y\":" << enemy.position.y << "}}";
 		}
 	};
@@ -3742,6 +4025,8 @@ std::wstring Game::InteractionText() const
 	}
 	if (m_Mode == FirstLevel)
 	{
+		if (m_CurrentShip == 2 || m_CurrentShip >= 4)
+			return CampaignGroundPrompt();
 		if (m_CurrentShip == 3 && IsNear(AsterionWitnessPosition, 2.0f))
 			return L"[E] 공허종 증언 듣기";
 		for (const auto& document : m_StoryDocuments)
@@ -4732,11 +5017,17 @@ void Game::RenderFirstLevel()
 				continue;
 			const int type = m_FirstLevelTiles[(y + half) * m_FirstLevelSize + x + half];
 			const float shade = ((x * x + y * y) % 5) * 0.006f;
-			if (m_CurrentShip == 3)
+			if (m_CurrentShip == 2 || m_CurrentShip >= 3)
 			{
+				const float red = m_CurrentShip == 5 ? 0.30f : m_CurrentShip == 4 ? 0.28f :
+					m_CurrentShip == 2 ? 0.07f : 0.15f;
+				const float green = m_CurrentShip == 5 ? 0.14f : m_CurrentShip == 4 ? 0.29f :
+					m_CurrentShip == 2 ? 0.15f : 0.06f;
+				const float blue = m_CurrentShip == 5 ? 0.06f : m_CurrentShip == 4 ? 0.31f :
+					m_CurrentShip == 2 ? 0.09f : 0.22f;
+				const float road = type == 3 ? 0.045f : 0.0f;
 				m_Renderer->DrawDiamond(screen.x, screen.y, TileWidth, TileHeight,
-					(type == 3 ? 0.19f : 0.12f) + shade, (type == 2 ? 0.07f : 0.045f) + shade,
-					(type == 2 ? 0.23f : 0.16f) + shade, 1.0f);
+					red + shade + road, green + shade + road, blue + shade + road, 1.0f);
 				continue;
 			}
 			// Keep the road's warm tint at the same luminance as the city floor.
@@ -4748,8 +5039,10 @@ void Game::RenderFirstLevel()
 	}
 	CreateInteriorPropActors(m_LevelInteriorProps);
 	DrawVoidPortals();
-	CreatePersonalShipInteriorActors(FirstLevelPersonalShipDockPosition);
+	CreatePersonalShipInteriorActors(m_CurrentShip == 5 ? HeliosDockPosition() : FirstLevelPersonalShipDockPosition);
 	DrawGroundCharacters();
+	if (m_CurrentShip == 2 || m_CurrentShip >= 4)
+		DrawCampaignGroundObjects();
 	if (m_CurrentShip == 3)
 		CreateSceneActor("AsterionWitness", AsterionWitnessPosition.x, AsterionWitnessPosition.y,
 			0.0f, 1, AsterionWitnessPosition.x + AsterionWitnessPosition.y, [this](const ActorTransform&) {
@@ -4895,23 +5188,44 @@ void Game::RenderInterface()
 	else if (m_Mode == ShipControl || m_Mode == Transition)
 		RenderSpaceMinimap();
 
-	if (m_Mode == FirstLevel && m_CurrentShip == 1)
+	if (m_Mode == FirstLevel || m_Mode == OnFoot)
 	{
 		const float barWidth = 204.0f;
 		const float top = height * 0.5f;
 		const bool overlapsMission = width * 0.5f < missionWidth + 134.0f;
 		const float panelY = top - (overlapsMission ? missionHeight + 44.0f : 40.0f);
-		const int percent = m_ErebusFriendlyKills * 5;
+		const bool showRecovery = static_cast<int>(m_TotalTime / 4.0f) % 2 != 0;
+		const int count = showRecovery ? m_CampaignRecoveryKills : m_CampaignInfamyKills;
+		const int limit = showRecovery ? CampaignRecoveryTarget : CampaignHostilityThreshold;
+		const int percent = std::min(count, limit) * 100 / limit;
 		const float fill = barWidth * percent / 100.0f;
 		m_Renderer->DrawRect(0.0f, panelY, 228.0f, 48.0f, 0.04f, 0.02f, 0.035f, 0.94f);
 		m_Renderer->DrawString(-102.0f, panelY + 4.0f,
-			L"우호 NPC 사살 " + std::to_wstring(m_ErebusFriendlyKills) + L"/20 (" +
-				std::to_wstring(percent) + L"%)",
+			showRecovery ? L"공허종 처치 " + std::to_wstring(count) + L"/" + std::to_wstring(limit) :
+				L"우호 NPC 사살 " + std::to_wstring(m_CampaignFriendlyKills) + L"명" +
+					L" (" + std::to_wstring(percent) + L"%)",
 			1.0f, 0.82f, 0.82f, 1.0f);
 		m_Renderer->DrawRect(0.0f, panelY - 13.0f, barWidth, 6.0f, 0.19f, 0.06f, 0.08f, 1.0f);
 		if (fill > 0.0f)
 			m_Renderer->DrawRect((fill - barWidth) * 0.5f, panelY - 13.0f, fill, 6.0f,
-				0.90f, 0.12f, 0.18f, 1.0f);
+				showRecovery ? 0.28f : 0.90f, showRecovery ? 0.70f : 0.12f,
+				showRecovery ? 0.92f : 0.18f, 1.0f);
+		if (m_Mode == FirstLevel && m_CurrentShip == 2)
+		{
+			const auto queen = std::find_if(m_Enemies.begin(), m_Enemies.end(),
+				[](const Enemy& enemy) { return enemy.kind == VoidKind::Queen && enemy.active && enemy.health > 0; });
+			if (queen != m_Enemies.end())
+			{
+				const float bossWidth = std::min(500.0f, width * 0.72f);
+				const float bossY = panelY - 59.0f;
+				const float health = bossWidth * Clamp(static_cast<float>(queen->health) / QueenVoidMaxHealth, 0.0f, 1.0f);
+				const std::wstring name = L"공허종 여왕";
+				m_Renderer->DrawRect(0.0f, bossY, bossWidth + 16.0f, 54.0f, 0.16f, 0.02f, 0.04f, 0.92f);
+				m_Renderer->DrawString(-EstimatedTextWidth(name) * 0.5f, bossY + 5.0f, name, 1.0f, 0.27f, 0.33f, 1.0f);
+				m_Renderer->DrawRect(0.0f, bossY - 14.0f, bossWidth, 12.0f, 0.30f, 0.06f, 0.09f, 1.0f);
+				m_Renderer->DrawRect((health - bossWidth) * 0.5f, bossY - 14.0f, health, 12.0f, 0.95f, 0.12f, 0.20f, 1.0f);
+			}
+		}
 	}
 
 	if (m_Mode == OnFoot || m_Mode == FirstLevel)
@@ -5205,14 +5519,18 @@ void Game::RenderInterface()
 			0.75f,
 			0.80f,
 			1.0f);
-	const bool hostilityWarning = m_Mode == FirstLevel && m_CurrentShip == 1 &&
-		m_ErebusHostilityWarningUntil > m_TotalTime;
+	const bool hostilityWarning = (m_Mode == FirstLevel || m_Mode == OnFoot) &&
+		m_CampaignHostilityWarningUntil > m_TotalTime;
+	const bool queenWarning = m_Mode == FirstLevel && m_CurrentShip == 2 &&
+		m_CampaignGround[2].queenAnnouncementUntil > m_TotalTime;
+	const bool redWarning = hostilityWarning || queenWarning;
 	const bool entryObjective = (m_Mode == FirstLevel || m_Mode == OnFoot) &&
 		m_EntryObjectiveUntil > m_TotalTime;
-	if ((hostilityWarning || entryObjective) && !m_Paused)
+	if ((redWarning || entryObjective) && !m_Paused)
 	{
 		const float panelWidth = std::min(580.0f, std::max(56.0f, static_cast<float>(width) - 28.0f));
 		const auto lines = WrapTextToWidth(
+			queenWarning ? L"공허종 여왕이 등장했습니다" :
 			hostilityWarning ? L"당신은 너무 많은 아군을 사살했습니다. 모든 아군이 당신을 적으로 인식할 것입니다." :
 				m_EntryObjective,
 			panelWidth - 36.0f);
@@ -5220,17 +5538,17 @@ void Game::RenderInterface()
 		const float textHeight = static_cast<float>(lines.size()) * lineHeight;
 		const float panelHeight = textHeight + 28.0f;
 		m_Renderer->DrawRect(0.0f, 0.0f, panelWidth, panelHeight,
-			hostilityWarning ? 0.22f : 0.025f, hostilityWarning ? 0.015f : 0.10f,
-			hostilityWarning ? 0.025f : 0.24f, 0.76f);
+			redWarning ? 0.22f : 0.025f, redWarning ? 0.015f : 0.10f,
+			redWarning ? 0.025f : 0.24f, 0.76f);
 		m_Renderer->DrawRect(0.0f, panelHeight * 0.5f - 2.0f, panelWidth, 4.0f,
-			hostilityWarning ? 1.0f : 0.12f, hostilityWarning ? 0.045f : 0.60f,
-			hostilityWarning ? 0.075f : 1.0f, 0.90f);
+			redWarning ? 1.0f : 0.12f, redWarning ? 0.045f : 0.60f,
+			redWarning ? 0.075f : 1.0f, 0.90f);
 		float y = textHeight * 0.5f - lineHeight + 5.0f;
 		for (const std::wstring& line : lines)
 		{
 			m_Renderer->DrawString(-EstimatedTextWidth(line) * 0.5f, y, line,
-				hostilityWarning ? 1.0f : 0.42f, hostilityWarning ? 0.10f : 0.78f,
-				hostilityWarning ? 0.15f : 1.0f, 0.96f);
+				redWarning ? 1.0f : 0.42f, redWarning ? 0.10f : 0.78f,
+				redWarning ? 0.15f : 1.0f, 0.96f);
 			y -= lineHeight;
 		}
 	}
@@ -5340,6 +5658,16 @@ void Game::RenderGroundDirectionArrows()
 		m_Renderer->DrawQuad(tip, left, right, right, red, green, blue, 0.96f);
 	};
 
+	if (m_Mode == FirstLevel && (m_CurrentShip == 2 || m_CurrentShip >= 4))
+	{
+		const WorldPoint* target = CampaignGroundObjectiveTarget();
+		const WorldPoint dock = m_CurrentShip == 5 ? HeliosDockPosition() : FirstLevelPersonalShipDockPosition;
+		const WorldPoint boarding = {dock.x, dock.y + 3.0f};
+		if (m_CurrentShip == 5 && m_CampaignGround[5].reported)
+			target = &boarding;
+		drawArrow(target, 76.0f, 1.0f, 0.84f, 0.15f);
+		return;
+	}
 	drawArrow(record.position, 76.0f, 1.0f, 0.84f, 0.15f);
 	const WorldPoint& landing = erebus ? FirstLevelPersonalShipDockPosition :
 		TutorialPersonalShipDockPosition;
@@ -5360,8 +5688,7 @@ void Game::RenderGameplayMinimap()
 	m_Renderer->DrawDiamond(
 		centerX, centerY, 258.0f, 190.0f, 0.025f, 0.061f, 0.075f, 0.96f);
 	m_Renderer->DrawString(centerX - 116.0f, centerY + 92.0f,
-		m_CurrentShip == 3 ? L"아스테리온 · 주변 지형" :
-			erebus ? L"에레보스 · 주변 지형" : L"노크티스 · 주변 지형",
+		erebus ? std::wstring(FixedShipName(m_CurrentShip)) + L" · 주변 지형" : L"노크티스 · 주변 지형",
 		0.52f, 0.88f, 0.94f, 1.0f);
 
 	const int centerTileX = static_cast<int>(std::floor(m_Player.x + 0.5f));

@@ -121,7 +121,7 @@ void Game::UpdateErebusReinforcements(float deltaSeconds)
 		if (!isFree(site.positions[0]) || !isFree(site.positions[1]))
 			continue;
 
-		const bool hostile = hostilityRoll(random) <= m_ErebusFriendlyKills;
+		const bool hostile = hostilityRoll(random) <= m_CampaignInfamyKills;
 		int& deployed = hostile ? m_ErebusHostileReinforcementsDeployed : m_ErebusReinforcementsDeployed;
 		const int deploymentLimit = hostile ? HostileDeploymentLimit : FriendlyDeploymentLimit;
 		if (deployed + 2 > deploymentLimit)
@@ -162,8 +162,6 @@ void Game::GenerateFirstLevel()
 	m_ErebusReinforcementTimer = ErebusReinforcementInterval;
 	m_ErebusReinforcementsDeployed = 0;
 	m_ErebusHostileReinforcementsDeployed = 0;
-	m_ErebusFriendlyKills = 0;
-	m_ErebusHostilityWarningUntil = 0.0f;
 	m_ErebusReinforcementRoll = 0;
 	m_Projectiles.clear();
 	m_ExperienceOrbs.clear();
@@ -287,7 +285,7 @@ void Game::GenerateFirstLevel()
 	auto addPortal = [&](WorldPoint point, int size)
 	{
 		const float initialDelay = 12.0f - size + m_VoidPortals.size() % 12;
-		m_VoidPortals.emplace_back(point, size, size * 8, initialDelay, m_ModelLibrary);
+		m_VoidPortals.emplace_back(point, size, initialDelay, m_ModelLibrary);
 	};
 	const WorldPoint clusterSites[] = {{-80.0f, -40.0f}, {0.0f, -40.0f},
 		{80.0f, -40.0f}, {-80.0f, 40.0f}, {0.0f, 40.0f}, {80.0f, 40.0f},
@@ -518,6 +516,15 @@ bool Game::IsFirstLevelWalkable(float x, float y) const
 
 bool Game::IsFirstLevelAreaWalkable(float x, float y, float radius) const
 {
+	if (m_CurrentShip == 2)
+	{
+		// The rectangular ground footprint projects as a diamond in the isometric view.
+		const auto& footprint = m_CampaignGround[2].purifierFootprint;
+		if (footprint.halfWidth > 0.0f && footprint.halfHeight > 0.0f &&
+			std::fabs(x - footprint.x) < footprint.halfWidth + radius &&
+			std::fabs(y - footprint.y) < footprint.halfHeight + radius)
+			return false;
+	}
 	const float diagonal = radius * 0.70710678f;
 	const float sampleOffsets[9][2] = {{0.0f, 0.0f},
 		{radius, 0.0f},

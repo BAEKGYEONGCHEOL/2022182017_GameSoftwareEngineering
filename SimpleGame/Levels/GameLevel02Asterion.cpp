@@ -106,11 +106,11 @@ void Game::GenerateAsterion()
 			}
 			if (found != 2)
 				continue;
-			m_VoidPortals.emplace_back(center, size, size * 8, 12.0f, m_ModelLibrary);
+			m_VoidPortals.emplace_back(center, size, 12.0f, m_ModelLibrary);
 			m_VoidPortals.back().clusterId = clusterIndex;
 			for (const WorldPoint& point : satellites)
 			{
-				m_VoidPortals.emplace_back(point, 1, 8, 12.0f, m_ModelLibrary);
+				m_VoidPortals.emplace_back(point, 1, 12.0f, m_ModelLibrary);
 				m_VoidPortals.back().clusterId = clusterIndex;
 			}
 			break;

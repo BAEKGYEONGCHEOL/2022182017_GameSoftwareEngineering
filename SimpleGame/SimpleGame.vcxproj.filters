@@ -80,6 +80,9 @@
 	<ClCompile Include="Levels\GameLevel04Helios.cpp">
 	  <Filter>소스 파일\Levels</Filter>
 	</ClCompile>
+	<ClCompile Include="Levels\GameLevel05CentralRuin.cpp">
+	  <Filter>소스 파일\Levels</Filter>
+	</ClCompile>
 	<ClCompile Include="LocalMonitoringServer.cpp">
 	  <Filter>소스 파일</Filter>
 	</ClCompile>
