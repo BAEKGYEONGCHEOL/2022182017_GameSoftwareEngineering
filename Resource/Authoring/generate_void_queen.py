@@ -168,14 +168,29 @@ def main():
     for name, *_ in legs:
         rig.pose.bones[name+'_shin'].constraints['Walk foot placement'].influence = 0
     attack = kit.action(rig, 'VOID_Queen_QuillVolley', {
-        frame: {'crown': {'rot': (pitch, 0, 0)}, 'body': {'rot': (lean, 0, 0)},
+        frame: {'crown': {'rot': (pitch, 0, 0)},
+                'body': {'rot': (lean, 0, 0), 'loc': (0, drop, 0)},
                 'mantle.L': {'rot': (-pitch, 0, spread)},
                 'mantle.R': {'rot': (-pitch, 0, -spread)},
                 'sickle.L': {'rot': (pitch*.5, 0, 0)},
                 'sickle.R': {'rot': (pitch*.5, 0, 0)}}
-        for frame, pitch, lean, spread in ((1,0,0,0),(8,-18,-5,22),(13,0,0,14),
-                                           (18,12,4,-9),(33,0,0,0))
+        for frame, pitch, lean, spread, drop in (
+            (1, 0, 0, 0, 0), (4, -8, -3, 13, -.22),
+            (8, -24, -8, 32, -.46), (10, -20, -7, 36, -.46),
+            (13, 0, 0, 21, -.16), (16, 14, 5, -7, -.24),
+            (22, 5, 2, -3, -.12), (33, 0, 0, 0, 0))
     })
+    rig.animation_data.action = attack
+    for name, *_ in legs:
+        target = rig.pose.bones[name+'_target']
+        target.location = (0, 0, 0)
+        target.keyframe_insert('location', frame=1)
+        target.keyframe_insert('location', frame=33)
+        ik = rig.pose.bones[name+'_shin'].constraints['Walk foot placement']
+        ik.influence = 1
+        ik.keyframe_insert('influence', frame=1)
+        ik.keyframe_insert('influence', frame=33)
+    attack.pose_markers.new('QuillCharge').frame = 8
     attack.pose_markers.new('ProjectileRelease').frame = 13
     rig['projectile_asset'] = 'VOID_Quillcaster_VenomQuill'
     rig['shots_per_volley'] = len(sockets)
@@ -198,6 +213,9 @@ def main():
     root = Path(kit.ROOT)
     scene.render.filepath = str(root/'Previews'/'Void_Queen.png')
     bpy.ops.wm.save_as_mainfile(filepath=str(root/'Libraries'/'Void_Queen.blend'), compress=True)
+    rig.animation_data.action = attack
+    scene.frame_set(8)
+    scene.render.filepath = str(root/'Previews'/'Void_Queen_QuillCharge.png')
     bpy.ops.render.render(write_still=True)
 
 
