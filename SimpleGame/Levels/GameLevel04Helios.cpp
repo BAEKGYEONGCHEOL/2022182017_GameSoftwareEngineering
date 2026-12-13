@@ -58,10 +58,24 @@ const WorldPoint* Game::ActiveHeliosDevice() const
 		!progress.complete ? &HeliosPosts[progress.entrance] : nullptr;
 }
 
-void Game::CaptureHeliosEntry()
+void Game::CaptureDefenseEntry()
 {
-	m_HeliosEntry = {m_PlayerLevel, m_Experience, m_ExperienceToNextLevel, m_StatPoints,
+	m_DefenseEntry = {m_PlayerLevel, m_Experience, m_ExperienceToNextLevel, m_StatPoints,
 		m_Firepower, m_Agility, m_Vitality, m_PlayerMaxHealth, m_MedicalDroneUsed};
+}
+
+void Game::RestoreDefenseEntry()
+{
+	m_PlayerLevel = m_DefenseEntry.level;
+	m_Experience = m_DefenseEntry.experience;
+	m_ExperienceToNextLevel = m_DefenseEntry.nextLevelExperience;
+	m_StatPoints = m_DefenseEntry.statPoints;
+	m_Firepower = m_DefenseEntry.firepower;
+	m_Agility = m_DefenseEntry.agility;
+	m_Vitality = m_DefenseEntry.vitality;
+	m_PlayerHealth = m_PlayerMaxHealth = m_DefenseEntry.maxHealth;
+	m_MedicalDroneUsed = m_DefenseEntry.medicalDroneUsed;
+	m_LevelUpFlash = 0.0f;
 }
 
 void Game::RestartHelios(const wchar_t* reason)
@@ -76,15 +90,7 @@ void Game::RestartHelios(const wchar_t* reason)
 	m_ExperienceOrbs.clear();
 	m_NextVoidPortal = 0;
 	m_VoidAssaultTimer = 0.0f;
-	m_PlayerLevel = m_HeliosEntry.level;
-	m_Experience = m_HeliosEntry.experience;
-	m_ExperienceToNextLevel = m_HeliosEntry.nextLevelExperience;
-	m_StatPoints = m_HeliosEntry.statPoints;
-	m_Firepower = m_HeliosEntry.firepower;
-	m_Agility = m_HeliosEntry.agility;
-	m_Vitality = m_HeliosEntry.vitality;
-	m_PlayerHealth = m_PlayerMaxHealth = m_HeliosEntry.maxHealth;
-	m_MedicalDroneUsed = m_HeliosEntry.medicalDroneUsed;
+	RestoreDefenseEntry();
 	m_AmmoInMagazine = MagazineCapacity();
 	m_PlayerDeathTimer = m_DamageCooldown = m_DodgeTimer = m_DodgeCooldown = 0.0f;
 	m_ReloadTimer = m_AttackCooldown = m_AttackFlash = m_LevelUpFlash = 0.0f;
@@ -425,7 +431,7 @@ void Game::InteractCampaignGround()
 	if (m_CurrentShip == 2 && IsNear(RecoveryRoom, 2.0f))
 	{
 		SetDialogue(m_CampaignInfamyKills == 0 ?
-			L"방어대: 쓰러지면 이 회복실로 옮기겠습니다. 정화 장치는 우리가 함께 지킵니다." :
+			L"방어대: 쓰러지면 착륙장의 우주선에서 복귀하십시오. 그동안 정화 장치는 우리가 지킵니다." :
 			L"회복실: 의료 비콘이 작동 중입니다.", RecoveryRoom, 6.0f);
 		return;
 	}

@@ -298,7 +298,7 @@ class Game
 	std::wstring PurifierDefenseObjective() const;
 	bool IsNearPurifier() const;
 	bool IsBlockedByQueen(float x, float y, float radius) const;
-	void CaptureHeliosEntry();
+	void CaptureDefenseEntry();
 	void RestartHelios(const wchar_t* reason);
 	WorldPoint HeliosGuardFacing(size_t survivorIndex) const;
 	void DrawCampaignGroundObjects();
@@ -329,6 +329,7 @@ class Game
 		float purifierHitFlashUntil = 0.0f;
 		Obstacle purifierFootprint{};
 		int purifierPortalWave = 0;
+		float respawnNoticeUntil = 0.0f;
 		float heliosDeviceHealth = HeliosDeviceMaxHealth;
 		float heliosDeviceHealthBarUntil = 0.0f;
 		float heliosDeviceHitFlashUntil = 0.0f;
@@ -338,13 +339,14 @@ class Game
 		float failedRestartAt = 0.0f;
 	};
 	CampaignGroundProgress m_CampaignGround[6];
-	struct HeliosEntryProgress
+	struct DefenseEntryProgress
 	{
 		int level, experience, nextLevelExperience, statPoints, firepower, agility, vitality;
 		float maxHealth;
 		bool medicalDroneUsed;
 	};
-	HeliosEntryProgress m_HeliosEntry{};
+	DefenseEntryProgress m_DefenseEntry{};
+	void RestoreDefenseEntry();
 	class StoryCorpsePlacement
 	{
 	public:

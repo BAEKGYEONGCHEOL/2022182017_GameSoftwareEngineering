@@ -20,6 +20,7 @@ constexpr float PurificationTime = 600.0f;
 constexpr int QueenBurrowDamageThreshold = 100;
 constexpr float QueenBurrowRecoverySeconds = 60.0f;
 constexpr float PurifierPortalInterval = 120.0f;
+constexpr int PurifierPopulationIncreasePercent = 40;
 static_assert(PurificationTime > 0.0f && PurifierPortalInterval > 0.0f,
 	"Purifier defense and portal interval must be positive.");
 constexpr int PurifierClustersPerWave = 4;
@@ -29,6 +30,7 @@ constexpr WorldPoint Entrances[] = {{-40.0f, 0.0f}, {0.0f, -40.0f}, {40.0f, 0.0f
 
 void Game::GeneratePurifierDefense()
 {
+	m_LevelVoidPopulationLimits = {};
 	SpawnPurifierPortalClusters(0);
 	std::mt19937 random(m_LevelSeed ^ 0xC05E6u);
 	std::uniform_real_distribution<float> offset(0.0f, 1.0f);
@@ -217,7 +219,23 @@ void Game::UpdatePurifierDefense(float dt)
 	}
 
 	while (progress.elapsed >= (progress.purifierPortalWave + 1) * PurifierPortalInterval)
+	{
+		const auto portalCount = m_VoidPortals.size();
 		SpawnPurifierPortalClusters(++progress.purifierPortalWave);
+		if (m_VoidPortals.size() > portalCount)
+		{
+			auto& limits = m_LevelVoidPopulationLimits;
+			const auto grow = [](int limit) { return (limit * (100 + PurifierPopulationIncreasePercent) + 99) / 100; };
+			if (limits.perKind)
+			{
+				limits.quadruped = grow(limits.quadruped);
+				limits.ranged = grow(limits.ranged);
+				limits.heavy = grow(limits.heavy);
+			}
+			else
+				limits.shared = grow(limits.shared);
+		}
+	}
 
 	auto queen = std::find_if(m_Enemies.begin(), m_Enemies.end(),
 		[](const Enemy& enemy) { return enemy.kind == VoidKind::Queen; });
@@ -292,7 +310,7 @@ std::wstring Game::PurifierDefenseObjective() const
 		return L"패배 · 정화 장치 파괴 · 재시작까지 " +
 			std::to_wstring(std::max(0, static_cast<int>(std::ceil(p.failedRestartAt - m_TotalTime)))) + L"초";
 	if (m_PlayerHealth <= 0.0f && m_PlayerDeathTimer > 0.0f)
-		return L"회복실 부활까지 " + std::to_wstring(static_cast<int>(std::ceil(m_PlayerDeathTimer))) + L"초";
+		return L"우주선 부활까지 " + std::to_wstring(static_cast<int>(std::ceil(m_PlayerDeathTimer))) + L"초";
 	if (p.complete)
 		return L"임무 완료 · 정화 파동이 퍼졌습니다";
 	if (!p.started)

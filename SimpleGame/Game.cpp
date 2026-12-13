@@ -936,6 +936,7 @@ void Game::Reset()
 	SwapGroundState(0);
 	m_GroundStates[0].visited = true;
 	GenerateCampaignGround();
+	CaptureDefenseEntry();
 	m_GroundStates[m_CurrentShip].visited = true;
 	const WorldPoint dock = FirstLevelPersonalShipDockPosition;
 	m_Player = {dock.x + 5.0f, dock.y};
@@ -1164,7 +1165,7 @@ void Game::Update(float deltaSeconds)
 					m_NextVoidPortal = 0;
 					m_VoidAssaultTimer = 0.0f;
 					m_PlayerDeathTimer = 0.0f;
-					m_PlayerHealth = m_PlayerMaxHealth;
+					RestoreDefenseEntry();
 					m_DamageCooldown = m_ReloadTimer = m_DodgeTimer = m_AttackFlash = 0.0f;
 					m_DialogueTimer = 0.0f;
 					m_AmmoInMagazine = MagazineCapacity();
@@ -1176,8 +1177,8 @@ void Game::Update(float deltaSeconds)
 			}
 			else if (m_PlayerDeathTimer <= 0.0f)
 			{
-				m_PlayerDeathTimer = m_CurrentShip == 2 ? 60.0f : 1.35f;
-				SetMessage(m_CurrentShip == 2 ? L"전투복 생체 신호 소실. 60초 후 회복실에서 복귀합니다." :
+				m_PlayerDeathTimer = m_CurrentShip == 2 ? 15.0f : 1.35f;
+				SetMessage(m_CurrentShip == 2 ? L"전투복 생체 신호 소실. 15초 후 우주선에서 복귀합니다." :
 					L"전투복 생체 신호 소실. 의료 비콘이 회수 중입니다.", 4.0f);
 			}
 			else
@@ -1185,10 +1186,16 @@ void Game::Update(float deltaSeconds)
 				m_PlayerDeathTimer -= deltaSeconds;
 				if (m_PlayerDeathTimer <= 0.0f && !(m_CurrentShip == 2 && m_CampaignGround[2].failed))
 				{
-					m_Player = m_CurrentShip == 2 ? WorldPoint{-4.0f, -4.0f} :
+					m_Player = m_CurrentShip == 2 ? WorldPoint{FirstLevelPersonalShipDockPosition.x + 5.0f,
+						FirstLevelPersonalShipDockPosition.y} :
 						m_Mode == FirstLevel ? WorldPoint{-52.0f, -57.0f}
 						: WorldPoint{-23.0f, -28.0f};
 					m_PlayerHealth = m_PlayerMaxHealth;
+					if (m_CurrentShip == 2)
+					{
+						m_CampaignGround[2].respawnNoticeUntil = m_TotalTime + 4.0f;
+						m_DamageCooldown = 1.0f;
+					}
 					if (m_Mode != FirstLevel)
 					{
 						for (size_t i = 0; i < m_Enemies.size(); ++i)
@@ -1238,8 +1245,8 @@ void Game::Update(float deltaSeconds)
 					m_Player = {dock.x + 5.0f, dock.y};
 					RebuildMonitoringMapCache();
 					m_LevelWeaponCollected = true;
-					if (m_CurrentShip == 5)
-						CaptureHeliosEntry();
+					if (m_CurrentShip == 2 || m_CurrentShip == 5)
+						CaptureDefenseEntry();
 					ShowEntryObjective();
 				}
 				else if (m_CurrentShip == 0 && m_Quest == ReturnToNoctis)
@@ -2131,7 +2138,7 @@ void Game::UpdateGroundCharacters(float dt)
 	m_EnemyAiTimeMs = std::chrono::duration<double, std::milli>(afterVoid - start).count();
 	m_SurvivorAiTimeMs = std::chrono::duration<double, std::milli>(afterHuman - afterVoid).count();
 	m_ProjectileCollisionTimeMs = std::chrono::duration<double, std::milli>(Clock::now() - afterHuman).count();
-	if (m_KeyPressed['e'] || m_KeyPressed['E'])
+	if (m_PlayerHealth > 0.0f && (m_KeyPressed['e'] || m_KeyPressed['E']))
 	{
 		if (m_Mode == FirstLevel)
 			InteractWithErebus();
@@ -5193,8 +5200,18 @@ void Game::RenderInterface()
 		const float barWidth = 204.0f;
 		const float top = height * 0.5f;
 		const bool overlapsMission = width * 0.5f < missionWidth + 134.0f;
-		const float panelY = top - (overlapsMission ? missionHeight + 44.0f : 40.0f);
-		const bool showRecovery = static_cast<int>(m_TotalTime / 4.0f) % 2 != 0;
+		const bool respawnNotice = m_Mode == FirstLevel && m_CurrentShip == 2 &&
+			m_CampaignGround[2].respawnNoticeUntil > m_TotalTime && m_PlayerHealth > 0.0f;
+		const float panelY = top - (overlapsMission ? missionHeight + 44.0f : 40.0f) -
+			(respawnNotice ? 34.0f : 0.0f);
+		if (respawnNotice)
+		{
+			const std::wstring notice = L"우주선에서 부활했습니다";
+			const float textWidth = EstimatedTextWidth(notice);
+			m_Renderer->DrawRect(0.0f, top - 19.0f, textWidth + 24.0f, 30.0f, 0.04f, 0.10f, 0.18f, 0.95f);
+			m_Renderer->DrawString(-textWidth * 0.5f, top - 24.0f, notice, 0.66f, 0.88f, 1.0f, 1.0f);
+		}
+		const bool showRecovery = NpcsHostileToPlayer();
 		const int count = showRecovery ? m_CampaignRecoveryKills : m_CampaignInfamyKills;
 		const int limit = showRecovery ? CampaignRecoveryTarget : CampaignHostilityThreshold;
 		const int percent = std::min(count, limit) * 100 / limit;
