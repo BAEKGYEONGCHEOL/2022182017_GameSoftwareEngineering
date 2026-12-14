@@ -49,6 +49,7 @@ const float PlayerShipUpMeshYaw = -Pi * 0.25f;
 const char* const PersonalShipMesh = "replacement_docked_player_ship";
 const float ShipUpHeading = Pi * 0.5f;
 const float TileWidth = 64.0f;
+constexpr float PurificationDeathSeconds = 1.2f;
 const float TileHeight = 32.0f;
 constexpr float RoadBrightness = 0.80f;
 bool IsNoctisForestPath(int x, int y)
@@ -1853,6 +1854,95 @@ public:
 	}
 };
 
+void Game::UpdatePurificationWave(float dt)
+{
+	auto& progress = m_CampaignGround[2];
+	if (progress.waveRadius < 0.0f)
+	{
+		progress.waveRadius = 0.0f;
+		progress.queenAnnouncementUntil = 0.0f;
+		m_Projectiles.clear();
+		m_NextVoidPortal = 0;
+		for (auto& enemy : m_Enemies)
+			enemy.sourcePortal = -1;
+	}
+
+	// Use the same ground projection as WorldToScreen, independent of camera position.
+	progress.waveRadius += 740.0f * dt;
+	const auto reached = [&](WorldPoint point)
+	{
+		const float x = (point.x - point.y) * TileWidth * 0.5f;
+		const float y = (point.x + point.y) * TileHeight * 0.5f;
+		return Length(x, y) <= progress.waveRadius;
+	};
+	m_VoidPortals.erase(std::remove_if(m_VoidPortals.begin(), m_VoidPortals.end(),
+		[&](const VoidPortal& portal) { return reached(portal.position); }), m_VoidPortals.end());
+
+	bool pending = !m_VoidPortals.empty();
+	for (auto& enemy : m_Enemies)
+	{
+		if (enemy.health > 0 && reached(enemy.position))
+		{
+			if (enemy.active || enemy.burrowPoseTime >= 0.0f)
+				enemy.purifiedAt = m_TotalTime;
+			enemy.health = 0;
+			enemy.active = false;
+			enemy.healthBarUntil = 0.0f;
+			enemy.burrowPoseTime = -1.0f;
+		}
+		if (enemy.health > 0 || (enemy.purifiedAt >= 0.0f &&
+			m_TotalTime - enemy.purifiedAt < PurificationDeathSeconds))
+			pending = true;
+	}
+	if (pending || progress.waveRadius < m_FirstLevelSize * TileWidth * 0.5f)
+		return;
+
+	progress.waveRadius = -1.0f;
+	progress.complete = true;
+	m_Enemies.clear();
+	SetMessage(L"정화 장치 가동 완료. 공허종의 생체 신호가 사라졌습니다.", 10.0f);
+	SetDialogue(L"정화 파동이 도시를 지나갔다. 누군가는 환호했고, 누군가는 말없이 무기를 내렸다.",
+		WorldPoint{0.0f, 0.0f}, 15.0f);
+}
+
+void Game::DrawPurificationWave()
+{
+	const float radius = m_CampaignGround[2].waveRadius;
+	if (m_CurrentShip != 2 || radius <= 0.0f)
+		return;
+	const auto center = WorldToScreen(0.0f, 0.0f);
+	constexpr int segments = 256;
+	const float widths[] = {24.0f, 12.0f, 5.0f, 1.8f};
+	const float opacity[] = {0.07f, 0.16f, 0.38f, 0.95f};
+	const auto point = [&](float x, float y, float r) -> ScreenPoint
+	{
+		return {center.x + x * r, center.y + y * r};
+	};
+	float x = 1.0f;
+	float y = 0.0f;
+	for (int i = 1; i <= segments; ++i)
+	{
+		const float angle = i * 2.0f * Pi / segments;
+		const float nx = std::cos(angle);
+		const float ny = std::sin(angle);
+		if (std::abs(center.x + x * radius) < m_Renderer->Width() * 0.5f + 180.0f &&
+			std::abs(center.y + y * radius) < m_Renderer->Height() * 0.5f + 180.0f)
+		{
+			for (int layer = 0; layer < 4; ++layer)
+			{
+				const float width = std::min(widths[layer], radius * 0.4f);
+				const float inner = radius - width;
+				const float outer = radius + width;
+				m_Renderer->DrawQuad(point(x, y, inner), point(x, y, outer),
+					point(nx, ny, outer), point(nx, ny, inner),
+					layer == 3 ? 0.48f : 0.0f, 1.0f, 0.87f, opacity[layer]);
+			}
+		}
+		x = nx;
+		y = ny;
+	}
+}
+
 void Game::DrawVoidPortals()
 {
 	for (const VoidPortal& portal : m_VoidPortals)
@@ -1945,12 +2035,14 @@ void Game::DrawWorldHealthBars()
 	for (const VoidPortal& portal : m_VoidPortals)
 		draw(portal.position, 8.0f + portal.MeshScale() *
 			m_ModelLibrary.GetGroundedMeshHeight(portal.MeshName(), 1.0f),
-			portal.health, static_cast<float>(portal.MaxHealth()), portal.healthBarUntil, 0.52f, 0.18f, 0.76f);
+			static_cast<float>(portal.health), static_cast<float>(portal.MaxHealth()), 
+			portal.healthBarUntil, 0.52f, 0.18f, 0.76f);
 	for (const Enemy& enemy : m_Enemies)
 		if (enemy.kind != VoidKind::Queen || (enemy.active && enemy.health > 0))
 		draw(enemy.position, enemy.kind == VoidKind::Queen ?
 			8.0f + QueenVoidMeshScale * m_ModelLibrary.GetGroundedMeshHeight("VOID_Queen_Walk_0", 1.0f) : 43.0f,
-			enemy.health, enemy.kind == VoidKind::Queen ? QueenVoidMaxHealth : enemy.kind == VoidKind::Heavy ? HeavyVoidMaxHealth :
+			static_cast<float>(enemy.health), enemy.kind == VoidKind::Queen ? enemy.QueenMaxHealth() :
+			enemy.kind == VoidKind::Heavy ? HeavyVoidMaxHealth :
 			enemy.kind == VoidKind::Ranged ? RangedVoidMaxHealth : m_Mode == FirstLevel ? 3.0f : 2.0f,
 			enemy.healthBarUntil, 0.85f, 0.67f, 1.0f);
 	if (m_Mode == OnFoot)
@@ -2065,15 +2157,58 @@ class Game::VoidCharacter
 public:
 	static void Update(Game& game, float deltaSeconds);
 
+	static void DrawPurified(Game& game, const Enemy& enemy)
+	{
+		const float t = (game.m_TotalTime - enemy.purifiedAt) / PurificationDeathSeconds;
+		const float fall = std::min(1.0f, t * 2.2f);
+		const float dissolve = Clamp((t - 0.44f) / 0.56f, 0.0f, 1.0f);
+		const auto foot = game.WorldToScreen(enemy.position.x, enemy.position.y);
+		const bool queen = enemy.kind == VoidKind::Queen;
+		const bool isQuadruped = enemy.kind == VoidKind::Quadruped;
+		const float size = queen ? QueenVoidMeshScale : (isQuadruped ? 17.0f : 19.0f);
+		const float yaw = QuantizeMeshFacing(std::atan2(enemy.facingDirection.y,
+			enemy.facingDirection.x) + ModelForwardAxisCorrection);
+		const float tilt = enemy.facingDirection.x > enemy.facingDirection.y ? -0.52f : 0.52f;
+		const ScopedHitFlash flash(game.m_Renderer, enemy.purifiedAt + HitFlashDuration,
+			game.m_TotalTime, 0.12f, 1.0f, 0.88f);
+		game.m_ModelLibrary.DrawMesh(game.m_Renderer,
+			isQuadruped ? "void_quadruped" : ElitePoseMesh(enemy), foot.x, foot.y,
+			size * (1.0f - dissolve * dissolve), yaw, tilt * fall, 1.0f - 0.82f * fall * fall);
+		if (dissolve <= 0.0f)
+			return;
+		const float glow = 4.0f * dissolve * (1.0f - dissolve);
+		for (int i = 0; i < (queen ? 28 : 10); ++i)
+		{
+			const float angle = i * 2.4f;
+			const float drift = size * (0.45f + dissolve) * (queen ? 2.5f : 1.0f);
+			const float x = foot.x + std::cos(angle) * drift;
+			const float y = foot.y + std::sin(angle) * drift * 0.35f +
+				dissolve * (32.0f + 9.0f * (i % 6));
+			game.m_Renderer->DrawEllipse(x, y, 3.0f * glow, 5.0f * glow,
+				0.28f, 1.0f, 0.88f, glow);
+		}
+	}
+
 	static void Draw(Game& game)
 	{
 		for (const Enemy& enemy : game.m_Enemies)
 		{
-			if ((!enemy.active && enemy.health > 0 && enemy.burrowPoseTime < 0.0f) ||
-				(game.m_Mode == FirstLevel && enemy.health <= 0 && enemy.healthBarUntil <= game.m_TotalTime))
+			if (enemy.purifiedAt >= 0.0f)
+			{
+				if (game.m_TotalTime - enemy.purifiedAt >= PurificationDeathSeconds)
+					continue;
+			}
+			else if ((!enemy.active && enemy.health > 0 && enemy.burrowPoseTime < 0.0f) ||
+				(game.m_Mode == FirstLevel && enemy.health <= 0 &&
+					enemy.healthBarUntil <= game.m_TotalTime))
 				continue;
 			game.CreateSceneActor("Void", enemy.position.x, enemy.position.y, 0.0f, 1,
 				enemy.position.x + enemy.position.y, [&game, enemy](const ActorTransform&) {
+					if (enemy.purifiedAt >= 0.0f)
+					{
+						DrawPurified(game, enemy);
+						return;
+					}
 					const ScopedHitFlash flash(game.m_Renderer, enemy.hitFlashUntil,
 						game.m_TotalTime, 1.0f, 0.42f, 0.88f);
 					const float attack = enemy.attackCooldown >= 0.62f
@@ -2109,11 +2244,18 @@ public:
 void Game::UpdateGroundCharacters(float dt)
 {
 	using Clock = std::chrono::steady_clock;
+	if (m_Mode == FirstLevel && m_CurrentShip == 2 &&
+		m_CampaignGround[2].waveRadius >= 0.0f)
+	{
+		UpdatePurificationWave(dt);
+		return;
+	}
 	if (m_PlayerHealth > 0.0f)
 		PlayerCharacter::Update(*this, dt);
 	if (m_Mode == FirstLevel && (m_CurrentShip == 2 || m_CurrentShip >= 4))
 		UpdateCampaignGround(dt);
-	if (m_Mode == FirstLevel && m_CurrentShip == 2 && m_CampaignGround[2].failed)
+	if (m_Mode == FirstLevel && m_CurrentShip == 2 &&
+		(m_CampaignGround[2].failed || m_CampaignGround[2].waveRadius >= 0.0f))
 		return;
 	const auto start = Clock::now();
 	VoidCharacter::Update(*this, dt);
@@ -2291,11 +2433,14 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 		{
 			enemy.facingDirection = {dx / distance, dy / distance};
 			const float heading = std::atan2(dy, dx);
-			for (int lane = queen ? -1 : 0; lane <= (queen ? 1 : 0); ++lane)
+			const int lanesPerSide = queen ? (enemy.queenRevivals >= 2 ? 2 : 1) : 0;
+			const int shotsPerLane = queen ? (enemy.queenRevivals >= 4 ? 5 : 3) : 1;
+			const float separation = lanesPerSide == 2 ? Pi / 12.0f : Pi / 6.0f;
+			for (int lane = -lanesPerSide; lane <= lanesPerSide; ++lane)
 			{
-				const float angle = heading + lane * Pi / 6.0f;
+				const float angle = heading + lane * separation;
 				const WorldPoint direction = {std::cos(angle), std::sin(angle)};
-				for (int shot = 0; shot < (queen ? 3 : 1); ++shot)
+				for (int shot = 0; shot < shotsPerLane; ++shot)
 				{
 					const float spacing = shot * 0.55f;
 					const WorldPoint origin = {enemy.position.x + direction.x * spacing,
@@ -2784,7 +2929,7 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 
 int Game::MagazineCapacity() const
 {
-	return 12 + (m_PlayerLevel - 1) * 6;
+	return 30 + (m_PlayerLevel - 1) * 6;
 }
 
 void Game::HandleAttack()
@@ -5129,6 +5274,7 @@ void Game::RenderFirstLevel()
 
 	m_SceneGraph.Render();
 	WorldVisibility::DrawOverlays(*this);
+	DrawPurificationWave();
 	m_Renderer->SetSceneMetrics(m_SceneGraph.VisibleActorCount(),
 		m_SceneGraph.CulledActorCount(),
 		m_SceneGraph.ActorPoolSize(),
@@ -5258,7 +5404,8 @@ void Game::RenderInterface()
 			{
 				const float bossWidth = std::min(500.0f, width * 0.72f);
 				const float bossY = panelY - 59.0f;
-				const float health = bossWidth * Clamp(static_cast<float>(queen->health) / QueenVoidMaxHealth, 0.0f, 1.0f);
+				const float health = bossWidth * Clamp(
+					static_cast<float>(queen->health) / queen->QueenMaxHealth(), 0.0f, 1.0f);
 				const std::wstring name = L"공허종 여왕";
 				m_Renderer->DrawRect(0.0f, bossY, bossWidth + 16.0f, 54.0f, 0.16f, 0.02f, 0.04f, 0.92f);
 				m_Renderer->DrawString(-EstimatedTextWidth(name) * 0.5f, bossY + 5.0f, name, 1.0f, 0.27f, 0.33f, 1.0f);
@@ -5771,12 +5918,15 @@ void Game::RenderGameplayMinimap()
 		for (int x = minX; x <= maxX + 1; ++x)
 		{
 			int terrain = 0;
-			if (x <= maxX && (erebus ? IsFirstLevelWalkable(x, y) : IsTutorialFloor(x, y)))
+			const float tileX = static_cast<float>(x);
+			const float tileY = static_cast<float>(y);
+			if (x <= maxX &&
+				(erebus ? IsFirstLevelWalkable(tileX, tileY) : IsTutorialFloor(tileX, tileY)))
 			{
 				terrain = erebus
 					? (m_FirstLevelTiles[(y + m_FirstLevelSize / 2) * m_FirstLevelSize +
 						x + m_FirstLevelSize / 2])
-					: (IsNoctisForestPath(x, y) ? 3 : IsNoctisUrban(x, y) ? 2 : 1);
+					: (IsNoctisForestPath(x, y) ? 3 : IsNoctisUrban(tileX, tileY) ? 2 : 1);
 				for (const Obstacle& footprint : footprints)
 				{
 					if (std::fabs(x - footprint.x) <= footprint.halfWidth &&

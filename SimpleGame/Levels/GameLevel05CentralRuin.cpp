@@ -147,18 +147,7 @@ void Game::UpdatePurifierDefense(float dt)
 	}
 	if (progress.elapsed >= PurificationTime)
 	{
-		progress.complete = true;
-		for (auto& enemy : m_Enemies)
-		{
-			enemy.health = 0;
-			enemy.active = false;
-			enemy.healthBarUntil = 0.0f;
-			enemy.burrowPoseTime = -1.0f;
-		}
-		m_Projectiles.clear();
-		SetMessage(L"정화 장치 가동 완료. 공허종의 생체 신호가 사라졌습니다.", 10.0f);
-		SetDialogue(L"정화 파동이 도시를 지나갔다. 누군가는 환호했고, 누군가는 말없이 무기를 내렸다.",
-			Control, 15.0f);
+		UpdatePurificationWave(dt);
 		return;
 	}
 
@@ -253,7 +242,7 @@ void Game::UpdatePurifierDefense(float dt)
 		}
 		if (queen->active)
 		{
-			if (queen->health > QueenVoidMaxHealth - QueenBurrowDamageThreshold)
+			if (queen->health > queen->QueenMaxHealth() - QueenBurrowDamageThreshold)
 				return;
 			queen->active = false;
 			queen->moving = false;
@@ -269,7 +258,7 @@ void Game::UpdatePurifierDefense(float dt)
 	if (progress.elapsed < std::max(16.0f, progress.queenReturn))
 		return;
 	progress.queenReturn = 0.0f;
-	std::mt19937 random(m_LevelSeed + static_cast<unsigned int>(progress.queenEmergences++));
+	std::mt19937 random(m_LevelSeed + static_cast<unsigned int>(progress.queenEmergences));
 	const auto body = BuildMeshCollision(0.0f, 0.0f, "VOID_Queen_Walk_0",
 		QueenVoidMeshScale, 0.0f, 2.0f, 3.0f);
 	const float bodyRadius = std::max(body.halfWidth, body.halfHeight);
@@ -291,7 +280,9 @@ void Game::UpdatePurifierDefense(float dt)
 		return;
 	}
 	const WorldPoint point = *spawn;
-	Enemy boss{point, QueenVoidMaxHealth, true, 0.0f, point, 0.0f, {0.0f, -1.0f}, false};
+	Enemy boss{point, QueenBaseHealth, true, 0.0f, point, 0.0f, {0.0f, -1.0f}, false};
+	boss.queenRevivals = progress.queenEmergences++;
+	boss.health = boss.QueenMaxHealth();
 	boss.kind = VoidKind::Queen;
 	boss.bodyHalfWidth = body.halfWidth;
 	boss.bodyHalfHeight = body.halfHeight;
@@ -311,6 +302,8 @@ std::wstring Game::PurifierDefenseObjective() const
 			std::to_wstring(std::max(0, static_cast<int>(std::ceil(p.failedRestartAt - m_TotalTime)))) + L"초";
 	if (m_PlayerHealth <= 0.0f && m_PlayerDeathTimer > 0.0f)
 		return L"우주선 부활까지 " + std::to_wstring(static_cast<int>(std::ceil(m_PlayerDeathTimer))) + L"초";
+	if (p.waveRadius >= 0.0f)
+		return L"정화 파동 확산 중";
 	if (p.complete)
 		return L"임무 완료 · 정화 파동이 퍼졌습니다";
 	if (!p.started)

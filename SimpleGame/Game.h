@@ -74,7 +74,7 @@ struct Obstacle
 };
 
 enum class VoidKind { Quadruped, Heavy, Ranged, Queen };
-constexpr int QueenVoidMaxHealth = 125;
+constexpr int QueenBaseHealth = 300;
 constexpr float QueenVoidMeshScale = 28.0f;
 constexpr int QueenBurrowFrameCount = 14;
 constexpr float QueenBurrowFrameRate = 15.0f;
@@ -106,6 +106,12 @@ struct Enemy
 	float bodyHalfWidth = 0.0f;
 	float bodyHalfHeight = 0.0f;
 	float burrowPoseTime = -1.0f;
+	int queenRevivals = 0;
+	int QueenMaxHealth() const
+	{
+		return QueenBaseHealth + 50 * queenRevivals;
+	}
+	float purifiedAt = -1.0f;
 };
 
 struct Projectile
@@ -296,6 +302,8 @@ class Game
 	void SpawnPurifierPortalClusters(int wave);
 	void GeneratePurifierDefense();
 	void UpdatePurifierDefense(float dt);
+	void UpdatePurificationWave(float dt);
+	void DrawPurificationWave();
 	std::wstring PurifierDefenseObjective() const;
 	bool IsNearPurifier() const;
 	bool IsBlockedByQueen(float x, float y, float radius) const;
@@ -318,7 +326,7 @@ class Game
 	{
 		static constexpr float HeliosDefenseSeconds = 90.0f;
 		static constexpr int HeliosDeviceMaxHealth = 500;
-		static constexpr int PurifierMaxHealth = 1000;
+		static constexpr int PurifierMaxHealth = 5000;
 		bool hostile = false;
 		bool started = false;
 		bool complete = false;
@@ -332,6 +340,7 @@ class Game
 		float purifierHitFlashUntil = 0.0f;
 		Obstacle purifierFootprint{};
 		int purifierPortalWave = 0;
+		float waveRadius = -1.0f;
 		float respawnNoticeUntil = 0.0f;
 		float heliosDeviceHealth = HeliosDeviceMaxHealth;
 		float heliosDeviceHealthBarUntil = 0.0f;
