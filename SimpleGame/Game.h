@@ -116,7 +116,8 @@ struct Enemy
 	{
 		return QueenBaseHealth + 50 * queenRevivals;
 	}
-	float purifiedAt = -1.0f;
+	float dissolveStartedAt = -1.0f;
+	float corpseExpiresAt = -1.0f;
 	float emergePoseTime = -1.0f;
 };
 
@@ -308,6 +309,7 @@ class Game
 	std::wstring CampaignGroundObjective() const;
 	const WorldPoint* CampaignGroundObjectiveTarget() const;
 	WorldPoint HeliosDockPosition() const;
+	WorldPoint HeliosEntrancePosition(int entrance) const;
 	const WorldPoint* ActiveHeliosDevice() const;
 	void DamageCampaignDefenseDevice(float damage);
 	void DrawDefenseDeviceMesh(const char* mesh, float x, float y, float scale, float hitFlashUntil);

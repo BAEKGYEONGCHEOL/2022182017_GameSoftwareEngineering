@@ -51,6 +51,11 @@ WorldPoint Game::HeliosDockPosition() const
 	return {post.x - outward.x * 9.0f, post.y - outward.y * 9.0f};
 }
 
+WorldPoint Game::HeliosEntrancePosition(int entrance) const
+{
+	return HeliosPosts[entrance];
+}
+
 const WorldPoint* Game::ActiveHeliosDevice() const
 {
 	const auto& progress = m_CampaignGround[5];

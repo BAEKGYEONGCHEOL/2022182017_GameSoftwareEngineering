@@ -52,6 +52,7 @@ class PrototypeRenderer
 		double sortTimeMs,
 		double actorRenderTimeMs);
 	void BeginFrame(float r, float g, float b, float a);
+	void BeginHud();
 	void Present(float timeSeconds);
 	void DrawQuad(const ScreenPoint& a,
 		const ScreenPoint& b,
@@ -95,8 +96,9 @@ class PrototypeRenderer
 	bool InitializeFont();
 	GLuint GetGlyph(wchar_t character);
 	void DrawVertices(const float* vertices, int count, float r, float g, float b, float a);
-	void FlushGeometryBatch();
-	void FlushTextBatch();
+	GLsizei UploadGeometryBatch();
+	void DrawGeometryBatch(GLint firstVertex, GLsizei vertexCount);
+	void DrawTextBatch(std::size_t firstCommand, std::size_t endCommand);
 	void BeginGpuTimer();
 	void EndGpuTimer();
 	void LogPerformance(double frameTimeMs, double renderBuildMs, double submitTimeMs);
@@ -140,6 +142,8 @@ class PrototypeRenderer
 	float m_MeshFlashColor[3] = {};
 	float m_MeshFlashAmount = 0.0f;
 	std::vector<TextCommand> m_TextCommands;
+	GLsizei m_WorldVertexCount = 0;
+	std::size_t m_WorldTextCount = 0;
 	unsigned int m_DrawCallCount;
 	unsigned int m_BatchCount;
 	unsigned int m_VertexCount;

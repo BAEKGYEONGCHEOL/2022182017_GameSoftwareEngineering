@@ -10,6 +10,7 @@
 #include <queue>
 #include <random>
 #include <sstream>
+#include <utility>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -49,7 +50,8 @@ const float PlayerShipUpMeshYaw = -Pi * 0.25f;
 const char* const PersonalShipMesh = "replacement_docked_player_ship";
 const float ShipUpHeading = Pi * 0.5f;
 const float TileWidth = 64.0f;
-constexpr float PurificationDeathSeconds = 1.2f;
+constexpr float VoidDeathDissolveSeconds = 1.2f;
+constexpr float VoidCombatCorpseSeconds = 3.0f;
 const float TileHeight = 32.0f;
 constexpr float RoadBrightness = 0.80f;
 bool IsNoctisForestPath(int x, int y)
@@ -255,7 +257,9 @@ float EstimatedGlyphWidth(wchar_t character)
 {
 	if (character == L' ' || character == L'\t')
 		return 6.0f;
-	return character < 128 ? 9.0f : 17.0f;
+	if (character == L'M' || character == L'W' || character == L'm' || character == L'w')
+		return 17.0f;
+	return character < 128 ? 11.0f : 18.0f;
 }
 
 float EstimatedTextWidth(const std::wstring& text)
@@ -1223,6 +1227,12 @@ void Game::Update(float deltaSeconds)
 	if (!m_Paused)
 	{
 		m_TotalTime += deltaSeconds;
+		if ((m_Mode == OnFoot || m_Mode == FirstLevel) && !PurificationComplete())
+			m_Enemies.erase(std::remove_if(m_Enemies.begin(), m_Enemies.end(), [&](const Enemy& enemy) {
+				return (enemy.corpseExpiresAt >= 0.0f && m_TotalTime >= enemy.corpseExpiresAt) ||
+					(enemy.dissolveStartedAt >= 0.0f &&
+						m_TotalTime - enemy.dissolveStartedAt >= VoidDeathDissolveSeconds);
+			}), m_Enemies.end());
 		for (ExperienceOrb& orb : m_ExperienceOrbs)
 			orb.life -= deltaSeconds;
 		m_ExperienceOrbs.erase(
@@ -1634,13 +1644,15 @@ WorldPoint Game::BoardingPosition() const
 
 void Game::PurifyRegion(std::vector<Enemy>& enemies, std::vector<VoidPortal>& portals)
 {
+	enemies.erase(std::remove_if(enemies.begin(), enemies.end(), [](const Enemy& enemy) {
+		return enemy.corpseExpiresAt >= 0.0f || enemy.dissolveStartedAt >= 0.0f;
+	}), enemies.end());
 	for (Enemy& enemy : enemies)
 	{
 		enemy.active = false;
 		enemy.health = 0;
 		enemy.moving = false;
 		enemy.healthBarUntil = enemy.hitFlashUntil = 0.0f;
-		enemy.purifiedAt = -1.0f;
 	}
 	for (VoidPortal& portal : portals)
 	{
@@ -2190,14 +2202,14 @@ void Game::UpdatePurificationWave(float dt)
 		if (enemy.health > 0 && reached(enemy.position))
 		{
 			if (enemy.active || enemy.burrowPoseTime >= 0.0f || enemy.emergePoseTime >= 0.0f)
-				enemy.purifiedAt = m_TotalTime;
+				enemy.dissolveStartedAt = m_TotalTime;
 			enemy.health = 0;
 			enemy.active = false;
 			enemy.healthBarUntil = 0.0f;
 			enemy.burrowPoseTime = -1.0f;
 		}
-		if (enemy.health > 0 || (enemy.purifiedAt >= 0.0f &&
-			m_TotalTime - enemy.purifiedAt < PurificationDeathSeconds))
+		if (enemy.health > 0 || (enemy.dissolveStartedAt >= 0.0f &&
+			m_TotalTime - enemy.dissolveStartedAt < VoidDeathDissolveSeconds))
 			pending = true;
 	}
 	const float halfMap = m_FirstLevelSize * 0.5f;
@@ -2467,9 +2479,9 @@ class Game::VoidCharacter
 public:
 	static void Update(Game& game, float deltaSeconds);
 
-	static void DrawPurified(Game& game, const Enemy& enemy)
+	static void DrawDissolving(Game& game, const Enemy& enemy)
 	{
-		const float t = (game.m_TotalTime - enemy.purifiedAt) / PurificationDeathSeconds;
+		const float t = (game.m_TotalTime - enemy.dissolveStartedAt) / VoidDeathDissolveSeconds;
 		const float fall = std::min(1.0f, t * 2.2f);
 		const float dissolve = Clamp((t - 0.44f) / 0.56f, 0.0f, 1.0f);
 		const auto foot = game.WorldToScreen(enemy.position.x, enemy.position.y);
@@ -2481,7 +2493,7 @@ public:
 		const float flatten = fall * fall * (3.0f - 2.0f * fall);
 		const float heightScale = 1.0f - 0.97f * flatten;
 		const float opacity = 1.0f - dissolve * dissolve * (3.0f - 2.0f * dissolve);
-		const ScopedHitFlash flash(game.m_Renderer, enemy.purifiedAt + HitFlashDuration,
+		const ScopedHitFlash flash(game.m_Renderer, enemy.dissolveStartedAt + HitFlashDuration,
 			game.m_TotalTime, 0.12f, 1.0f, 0.88f);
 		game.m_ModelLibrary.DrawMesh(game.m_Renderer,
 			isQuadruped ? "void_quadruped" : ElitePoseMesh(enemy), foot.x, foot.y,
@@ -2512,20 +2524,20 @@ public:
 					std::fabs(foot.y) > game.m_Renderer->Height() * 0.5f + 180.0f)
 					continue;
 			}
-			else if (enemy.purifiedAt >= 0.0f)
+			else if (enemy.dissolveStartedAt >= 0.0f)
 			{
-				if (game.m_TotalTime - enemy.purifiedAt >= PurificationDeathSeconds)
+				if (game.m_TotalTime - enemy.dissolveStartedAt >= VoidDeathDissolveSeconds)
 					continue;
 			}
 			else if ((!enemy.active && enemy.health > 0 && enemy.burrowPoseTime < 0.0f && enemy.emergePoseTime < 0.0f) ||
-				(game.m_Mode == FirstLevel && enemy.health <= 0 &&
+				(game.m_Mode == FirstLevel && enemy.health <= 0 && enemy.corpseExpiresAt < 0.0f &&
 					enemy.healthBarUntil <= game.m_TotalTime))
 				continue;
 			game.CreateSceneActor("Void", enemy.position.x, enemy.position.y, 0.0f, 1,
 				enemy.position.x + enemy.position.y, [&game, enemy](const ActorTransform&) {
-					if (enemy.purifiedAt >= 0.0f)
+					if (enemy.dissolveStartedAt >= 0.0f)
 					{
-						DrawPurified(game, enemy);
+						DrawDissolving(game, enemy);
 						return;
 					}
 					const ScopedHitFlash flash(game.m_Renderer, enemy.hitFlashUntil,
@@ -3397,6 +3409,15 @@ void Game::ApplyProjectileHit(Enemy& enemy, int damage)
 		return;
 	}
 
+	if (enemy.health <= 0)
+	{
+		enemy.active = false;
+		enemy.moving = false;
+		enemy.healthBarUntil = 0.0f;
+		if (!PurificationComplete())
+			enemy.corpseExpiresAt = m_TotalTime + VoidCombatCorpseSeconds;
+		return;
+	}
 	enemy.healthBarUntil = m_TotalTime + 3.0f;
 	enemy.hitFlashUntil = m_TotalTime + HitFlashDuration;
 }
@@ -3536,7 +3557,6 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				remove = true;
 				if (enemy.health <= 0)
 				{
-					enemy.active = false;
 					AwardExperience(enemy.kind == VoidKind::Ranged ? 75 :
 						enemy.kind == VoidKind::Heavy ? 125 : 25, enemy.position);
 					if (NpcsHostileToPlayer() && ++m_CampaignRecoveryKills >= CampaignRecoveryTarget)
@@ -3623,8 +3643,6 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					continue;
 				ApplyProjectileHit(enemy, projectile.damage);
 				remove = true;
-				if (enemy.health <= 0)
-					enemy.active = false;
 				if (enemy.active || enemy.health <= 0)
 				{
 					SetMessage(enemy.health > 0 ? L"경비대원이 공허종을 공격했습니다."
@@ -4681,6 +4699,7 @@ void Game::Render()
 		RenderDestination();
 	else
 		RenderInterior();
+	m_Renderer->BeginHud();
 	RenderInterface();
 	m_Renderer->Present(m_TotalTime);
 }
@@ -5745,13 +5764,28 @@ void Game::RenderDestination()
 
 void Game::RenderInterface()
 {
-	int width = m_Renderer->Width();
-	int height = m_Renderer->Height();
+	const float width = static_cast<float>(m_Renderer->Width());
+	const float height = static_cast<float>(m_Renderer->Height());
+	const float screenLeft = -width * 0.5f;
+	const float screenRight = width * 0.5f;
+	const float screenBottom = -height * 0.5f;
+	const float screenTop = height * 0.5f;
+	const bool groundHud = m_Mode == OnFoot || m_Mode == FirstLevel;
+	constexpr float panelGap = 12.0f;
 	const std::vector<std::wstring> objectives = ObjectiveLines();
-	const float missionWidth = std::min(560.0f, static_cast<float>(width) - 28.0f);
-	const float missionHeight = 42.0f + static_cast<float>(objectives.size()) * 25.0f;
+	const float missionWidth = std::min(560.0f, width - 28.0f);
+	std::vector<std::pair<std::wstring, bool>> missionLines;
+	for (const auto& objective : objectives)
+	{
+		const bool optional = objective.find(L"선택") != std::wstring::npos;
+		for (auto& line : WrapTextToWidth(objective, missionWidth - 28.0f))
+			missionLines.emplace_back(std::move(line), optional);
+	}
+	const float missionHeight = 42.0f + static_cast<float>(missionLines.size()) * 25.0f;
 	const float missionCenterX = -width * 0.5f + missionWidth * 0.5f + 14.0f;
 	const float missionCenterY = height * 0.5f - missionHeight * 0.5f - 14.0f;
+	const float missionBottom = screenTop - 14.0f - missionHeight;
+	float centerHeaderBottom = screenTop;
 	m_Renderer->DrawRect(missionCenterX,
 		missionCenterY,
 		missionWidth,
@@ -5767,12 +5801,13 @@ void Game::RenderInterface()
 		0.82f,
 		0.94f,
 		1.0f);
-	for (size_t objectiveIndex = 0; objectiveIndex < objectives.size(); ++objectiveIndex)
+	for (size_t lineIndex = 0; lineIndex < missionLines.size(); ++lineIndex)
 	{
-		const bool optional = objectives[objectiveIndex].find(L"선택") != std::wstring::npos;
+		const auto& line = missionLines[lineIndex];
+		const bool optional = line.second;
 		m_Renderer->DrawString(-width * 0.5f + 28.0f,
-			height * 0.5f - 68.0f - static_cast<float>(objectiveIndex) * 25.0f,
-			objectives[objectiveIndex],
+			height * 0.5f - 68.0f - static_cast<float>(lineIndex) * 25.0f,
+			line.first,
 			optional ? 0.66f : 0.76f,
 			optional ? 0.72f : 0.88f,
 			optional ? 0.76f : 0.94f,
@@ -5786,24 +5821,30 @@ void Game::RenderInterface()
 	else if (m_Mode == ShipControl || m_Mode == Transition)
 		RenderSpaceMinimap();
 
-	if (m_Mode == FirstLevel || m_Mode == OnFoot)
+	if (groundHud)
 	{
 		const float barWidth = 204.0f;
-		const float top = height * 0.5f;
-		const bool overlapsMission = width * 0.5f < missionWidth + 134.0f;
 		const bool respawnNotice = m_Mode == FirstLevel && m_CurrentShip == 2 &&
 			m_CampaignGround[2].respawnNoticeUntil > m_TotalTime && m_PlayerHealth > 0.0f;
-		const float panelY = top - (overlapsMission ? missionHeight + 44.0f : 40.0f) -
-			(respawnNotice ? 34.0f : 0.0f);
+		const float missionRight = screenLeft + 14.0f + missionWidth;
+		const float minimapLeft = screenRight - 274.0f;
+		centerHeaderBottom = missionBottom;
 		if (respawnNotice)
 		{
 			const std::wstring notice = L"우주선에서 부활했습니다";
 			const float textWidth = EstimatedTextWidth(notice);
-			m_Renderer->DrawRect(0.0f, top - 19.0f, textWidth + 24.0f, 30.0f, 0.04f, 0.10f, 0.18f, 0.95f);
-			m_Renderer->DrawString(-textWidth * 0.5f, top - 24.0f, notice, 0.66f, 0.88f, 1.0f, 1.0f);
+			const bool fitsBesideMission = minimapLeft - missionRight >= textWidth + 24.0f + panelGap * 2.0f;
+			const float noticeX = fitsBesideMission ? (missionRight + minimapLeft) * 0.5f : 0.0f;
+			const float noticeY = fitsBesideMission ? screenTop - 29.0f : centerHeaderBottom - panelGap - 15.0f;
+			m_Renderer->DrawRect(noticeX, noticeY, textWidth + 24.0f, 30.0f, 0.04f, 0.10f, 0.18f, 0.95f);
+			m_Renderer->DrawString(noticeX - textWidth * 0.5f, noticeY - 5.0f, notice, 0.66f, 0.88f, 1.0f, 1.0f);
+			if (!fitsBesideMission)
+				centerHeaderBottom = noticeY - 15.0f;
 		}
 		if (!PurificationComplete())
 		{
+			const float panelY = centerHeaderBottom - panelGap - 24.0f;
+			centerHeaderBottom = panelY - 24.0f;
 			const bool showRecovery = NpcsHostileToPlayer();
 			const int count = showRecovery ? m_CampaignRecoveryKills : m_CampaignInfamyKills;
 			const int limit = showRecovery ? CampaignRecoveryTarget : CampaignHostilityThreshold;
@@ -5828,7 +5869,8 @@ void Game::RenderInterface()
 			if (queen != m_Enemies.end())
 			{
 				const float bossWidth = std::min(500.0f, width * 0.72f);
-				const float bossY = panelY - 59.0f;
+				const float bossY = centerHeaderBottom - panelGap - 27.0f;
+				centerHeaderBottom = bossY - 27.0f;
 				const float health = bossWidth * Clamp(
 					static_cast<float>(queen->health) / queen->QueenMaxHealth(), 0.0f, 1.0f);
 				const std::wstring name = L"공허종 여왕";
@@ -5840,13 +5882,27 @@ void Game::RenderInterface()
 		}
 	}
 
-	if (m_Mode == OnFoot || m_Mode == FirstLevel)
+	constexpr float equipmentWidth = 284.0f;
+	constexpr float progressionWidth = 326.0f;
+	constexpr float equipmentInset = 8.0f;
+	constexpr float progressionInset = 11.0f;
+	constexpr float progressionHeight = 82.0f;
+	constexpr float progressionTopOffset = progressionInset + progressionHeight;
+	const float equipmentRight = screenLeft + equipmentInset + equipmentWidth;
+	const float progressionLeft = screenRight - progressionInset - progressionWidth;
+	const bool flightHud = m_Mode == ShipControl || m_Mode == Transition;
+	const bool chargedRound = groundHud && m_LevelWeaponCollected && (m_ShotsFired + 1) % 4 == 0;
+	const float shipStatusY = screenBottom + (chargedRound ? 116.0f : 91.0f);
+	const float equipmentTop = screenBottom + (chargedRound ? 99.0f : 70.5f);
+	const float lowerLeftTop = m_Mode == OnFoot ? shipStatusY + 12.0f :
+		groundHud ? equipmentTop : screenBottom + 80.0f;
+	if (groundHud)
 	{
 		if (m_Mode == OnFoot)
 		{
 			const bool emergencyPower = m_CurrentShip == 0;
 			m_Renderer->DrawRect(-width * 0.5f + 108.0f,
-				-height * 0.5f + 91.0f,
+				shipStatusY,
 				200.0f,
 				24.0f,
 				0.025f,
@@ -5854,7 +5910,7 @@ void Game::RenderInterface()
 				0.06f,
 				0.90f);
 			m_Renderer->DrawDiamond(-width * 0.5f + 24.0f,
-				-height * 0.5f + 91.0f,
+				shipStatusY,
 				10.0f,
 				10.0f,
 				emergencyPower ? 0.92f : 0.62f,
@@ -5862,7 +5918,7 @@ void Game::RenderInterface()
 				emergencyPower ? 0.16f : 0.84f,
 				0.96f);
 			m_Renderer->DrawString(-width * 0.5f + 36.0f,
-				-height * 0.5f + 88.0f,
+				shipStatusY - 5.0f,
 				emergencyPower ? L"함선 상태: 비상 전력" : L"함선 상태: 생체 신호 감지",
 				emergencyPower ? 0.94f : 0.72f,
 				emergencyPower ? 0.42f : 0.58f,
@@ -5895,9 +5951,9 @@ void Game::RenderInterface()
 			std::wostringstream weapon;
 			weapon << (m_Mode == FirstLevel ? L"펄스 소총 " : L"펄스 카빈 ")
 				   << m_AmmoInMagazine << L" / " << MagazineCapacity();
-			m_Renderer->DrawRect(-width * 0.5f + 150.0f,
+			m_Renderer->DrawRect(equipmentRight - equipmentWidth * 0.5f,
 				-height * 0.5f + 58.0f,
-				284.0f,
+				equipmentWidth,
 				25.0f,
 				0.025f,
 				0.04f,
@@ -5925,10 +5981,10 @@ void Game::RenderInterface()
 				static_cast<float>(m_Experience) / static_cast<float>(m_ExperienceToNextLevel),
 				0.0f,
 				1.0f);
-			m_Renderer->DrawRect(width * 0.5f - 174.0f,
-				-height * 0.5f + 52.0f,
-				326.0f,
-				82.0f,
+			m_Renderer->DrawRect(progressionLeft + progressionWidth * 0.5f,
+				screenBottom + progressionInset + progressionHeight * 0.5f,
+				progressionWidth,
+				progressionHeight,
 				0.025f,
 				0.04f,
 				0.06f,
@@ -5963,17 +6019,17 @@ void Game::RenderInterface()
 				0.88f,
 				0.62f,
 				1.0f);
-			if ((m_ShotsFired + 1) % 4 == 0 && m_LevelWeaponCollected)
-				m_Renderer->DrawString(-width * 0.5f + 20.0f,
-					-height * 0.5f + 82.0f,
-					L"다음 탄환: 주황색 강화 펄스탄 (+1 피해)",
+			if (chargedRound)
+				m_Renderer->DrawString(screenLeft + 20.0f,
+					screenBottom + 82.0f,
+					L"다음 탄환: 강화 펄스탄 (+1 피해)",
 					1.0f,
 					0.55f,
 					0.20f,
 					1.0f);
 		}
 	}
-	else if (m_Mode == ShipControl || m_Mode == Transition)
+	else if (flightHud)
 	{
 		std::wostringstream ship;
 		ship << (m_CurrentShip == 0 ? L"노크티스 선체 " : L"에레보스 선체 ")
@@ -6003,149 +6059,89 @@ void Game::RenderInterface()
 			0.72f,
 			0.80f,
 			0.92f);
-		if (m_ShipImpactFlash > 0.0f)
-			m_Renderer->DrawString(
-				-90.0f, height * 0.5f - 67.0f, L"경고: 선체 충격 감지", 1.0f, 0.28f, 0.16f, 1.0f);
 	}
 
-	if ((m_Mode == OnFoot || m_Mode == FirstLevel) && m_LevelUpFlash > 0.0f)
+	constexpr float messagePadding = 13.0f;
+	constexpr float messageVerticalPadding = 11.0f;
+	constexpr float messageLineHeight = 22.0f;
+	const auto drawHudMessage = [&](const std::wstring& value, float left, float boxWidth,
+		float bottom, float top, float accentR, float accentG, float accentB) {
+		const int availableLines = static_cast<int>(
+			(top - bottom - messageVerticalPadding * 2.0f) / messageLineHeight);
+		if (availableLines < 1 || value.empty())
+			return;
+		auto lines = WrapTextToWidth(value, boxWidth - messagePadding * 2.0f);
+		if (lines.size() > static_cast<size_t>(availableLines))
+		{
+			lines.resize(availableLines);
+			auto& lastLine = lines.back();
+			while (!lastLine.empty() &&
+				EstimatedTextWidth(lastLine) + EstimatedTextWidth(L"…") > boxWidth - messagePadding * 2.0f)
+				lastLine.pop_back();
+			lastLine += L"…";
+		}
+		const float boxHeight = messageVerticalPadding * 2.0f + messageLineHeight * static_cast<float>(lines.size());
+		const float centerY = bottom + boxHeight * 0.5f;
+		m_Renderer->DrawRect(left + boxWidth * 0.5f, centerY, boxWidth, boxHeight, 0.025f, 0.04f, 0.055f, 0.95f);
+		m_Renderer->DrawRect(left + 3.0f, centerY, 6.0f, boxHeight, accentR, accentG, accentB, 0.94f);
+		for (size_t line = 0; line < lines.size(); ++line)
+			m_Renderer->DrawString(left + messagePadding,
+				bottom + boxHeight - messageVerticalPadding - 17.0f - static_cast<float>(line) * messageLineHeight,
+				lines[line], 0.88f, 0.92f, 0.94f, 1.0f);
+	};
+
+	const bool showLevelUp = groundHud && !m_Paused && m_LevelUpFlash > 0.0f;
+	const bool showControls = groundHud && m_Keys['\t'];
+	constexpr float levelUpWidth = 300.0f;
+	constexpr float controlsWidth = 308.0f;
+	const float reservedCenterWidth = std::max(showLevelUp ? levelUpWidth : 0.0f,
+		showControls ? controlsWidth : 0.0f);
+	const float maxSideWidth = reservedCenterWidth > 0.0f ?
+		(width - reservedCenterWidth) * 0.5f - 14.0f - panelGap : width * 0.46f;
+	float lowerCenterTop = screenBottom;
+	const std::wstring interaction = InteractionText();
+	const float promptWidth = groundHud ? 2.0f * (std::min(-equipmentRight, progressionLeft) - panelGap) :
+		width - 28.0f;
+	if (!interaction.empty() && (groundHud || flightHud))
 	{
-		float pulse = 0.78f + std::sin(m_TotalTime * 8.0f) * 0.18f;
-		m_Renderer->DrawRect(0.0f, 75.0f, 460.0f, 118.0f, 0.025f, 0.08f, 0.075f, 0.94f);
-		m_Renderer->DrawString(-84.0f, 103.0f, L"레벨 상승", 0.30f, 1.0f, 0.72f, pulse);
-		m_Renderer->DrawString(-178.0f,
-			70.0f,
-			L"스탯 포인트 +" + std::to_wstring(StatPointsPerLevel) + L"    [1] 화력  [2] 기동  [3] 생존",
-			0.78f,
-			0.92f,
-			0.86f,
-			1.0f);
-		m_Renderer->DrawString(-133.0f,
-			42.0f,
-			L"남은 스탯 포인트 " + std::to_wstring(m_StatPoints),
-			0.52f,
-			0.72f,
-			0.70f,
-			1.0f);
+		const float interactionWidth = std::min(std::max(210.0f, EstimatedTextWidth(interaction) + 28.0f), promptWidth);
+		const auto lines = WrapTextToWidth(interaction, interactionWidth - 28.0f);
+		const float boxHeight = 12.0f + messageLineHeight * static_cast<float>(lines.size());
+		const float interactionBottom = screenBottom + (flightHud ? 92.0f : 10.0f);
+		lowerCenterTop = interactionBottom + boxHeight;
+		m_Renderer->DrawRect(0.0f, interactionBottom + boxHeight * 0.5f,
+			interactionWidth, boxHeight, 0.02f, 0.05f, 0.07f, 0.92f);
+		for (size_t line = 0; line < lines.size(); ++line)
+			m_Renderer->DrawString(-interactionWidth * 0.5f + 14.0f,
+				lowerCenterTop - 23.0f - static_cast<float>(line) * messageLineHeight,
+				lines[line], 0.78f, 0.94f, 0.96f, 1.0f);
+	}
+	if (showControls)
+	{
+		const std::wstring controls = L"WASD 8방향 이동 · E 상호작용\n마우스 조준·공격 · Space 회피";
+		const float helpBottom = std::max(lowerCenterTop, screenBottom + 44.0f) + panelGap;
+		const float helpTop = helpBottom + messageVerticalPadding * 2.0f + messageLineHeight * 2.0f;
+		drawHudMessage(controls, -controlsWidth * 0.5f, controlsWidth, helpBottom, helpTop,
+			0.32f, 0.72f, 0.80f);
 	}
 
-	std::wstring interaction = InteractionText();
-	if (!interaction.empty())
-	{
-		const float interactionWidth = std::min(
-			std::max(210.0f, EstimatedTextWidth(interaction) + 28.0f),
-			static_cast<float>(width) - 28.0f);
-		m_Renderer->DrawRect(
-			0.0f, -height * 0.5f + 27.0f, interactionWidth, 34.0f, 0.02f, 0.05f, 0.07f, 0.92f);
-		m_Renderer->DrawString(-interactionWidth * 0.5f + 14.0f,
-			-height * 0.5f + 23.0f,
-			interaction,
-			0.78f,
-			0.94f,
-			0.96f,
-			1.0f);
-	}
-	if (m_MessageTimer > 0.0f)
-	{
-		const float statusWidth = std::min(430.0f, static_cast<float>(width) * 0.46f);
-		const float statusLeft = -width * 0.5f + 14.0f;
-		const float statusBottom = -height * 0.5f + 113.0f;
-		const float horizontalPadding = 13.0f;
-		const float verticalPadding = 11.0f;
-		const float lineHeight = 22.0f;
-		const std::vector<std::wstring> messageLines =
-			WrapTextToWidth(m_Message, statusWidth - horizontalPadding * 2.0f);
-		const float statusHeight = verticalPadding * 2.0f +
-			lineHeight * static_cast<float>(messageLines.size());
-		m_Renderer->DrawRect(statusLeft + statusWidth * 0.5f,
-			statusBottom + statusHeight * 0.5f,
-			statusWidth,
-			statusHeight,
-			0.025f,
-			0.025f,
-			0.045f,
-			0.94f);
-		m_Renderer->DrawRect(statusLeft + 3.0f,
-			statusBottom + statusHeight * 0.5f,
-			6.0f,
-			statusHeight,
-			0.94f,
-			0.56f,
-			0.20f,
-			0.92f);
-		for (size_t lineIndex = 0; lineIndex < messageLines.size(); ++lineIndex)
-			m_Renderer->DrawString(statusLeft + horizontalPadding,
-				statusBottom + statusHeight - verticalPadding - 17.0f -
-					static_cast<float>(lineIndex) * lineHeight,
-				messageLines[lineIndex],
-				0.82f,
-				0.82f,
-				0.90f,
-				1.0f);
-	}
-	if (m_DialogueTimer > 0.0f && (m_Mode == OnFoot || m_Mode == FirstLevel))
-	{
-		const float dialogueWidth = std::min(500.0f, static_cast<float>(width) * 0.50f);
-		const float dialogueRight = width * 0.5f - 14.0f;
-		const float dialogueLeft = dialogueRight - dialogueWidth;
-		const float dialogueBottom =
-			-height * 0.5f + (m_Mode == FirstLevel ? 105.0f : 52.0f);
-		const float horizontalPadding = 13.0f;
-		const float verticalPadding = 11.0f;
-		const float lineHeight = 22.0f;
-		const std::vector<std::wstring> dialogueLines =
-			WrapTextToWidth(m_Dialogue, dialogueWidth - horizontalPadding * 2.0f);
-		const float dialogueHeight = verticalPadding * 2.0f +
-			lineHeight * static_cast<float>(dialogueLines.size());
-		m_Renderer->DrawRect(dialogueLeft + dialogueWidth * 0.5f,
-			dialogueBottom + dialogueHeight * 0.5f,
-			dialogueWidth,
-			dialogueHeight,
-			0.025f,
-			0.045f,
-			0.055f,
-			0.95f);
-		m_Renderer->DrawRect(dialogueLeft + 3.0f,
-			dialogueBottom + dialogueHeight * 0.5f,
-			6.0f,
-			dialogueHeight,
-			0.20f,
-			0.76f,
-			0.84f,
-			0.94f);
-		for (size_t lineIndex = 0; lineIndex < dialogueLines.size(); ++lineIndex)
-			m_Renderer->DrawString(dialogueLeft + horizontalPadding,
-				dialogueBottom + dialogueHeight - verticalPadding - 17.0f -
-					static_cast<float>(lineIndex) * lineHeight,
-				dialogueLines[lineIndex],
-				0.88f,
-				0.92f,
-				0.94f,
-				1.0f);
-	}
-	if (m_Keys['\t'] && (m_Mode == OnFoot || m_Mode == FirstLevel))
-		m_Renderer->DrawString(-220.0f,
-			height * 0.5f - 58.0f,
-			L"WASD 8방향 이동 | E 상호작용 | 마우스 조준·공격 | Space 회피",
-			0.60f,
-			0.75f,
-			0.80f,
-			1.0f);
-	const bool hostilityWarning = !PurificationComplete() &&
-		(m_Mode == FirstLevel || m_Mode == OnFoot) &&
+	float sidePanelsTop = groundHud ? centerHeaderBottom - panelGap : screenTop;
+	float bannerTop = 0.0f;
+	float bannerBottom = 0.0f;
+	const bool hostilityWarning = groundHud && !PurificationComplete() &&
 		m_CampaignHostilityWarningUntil > m_TotalTime;
 	const bool queenWarning = m_Mode == FirstLevel && m_CurrentShip == 2 &&
 		m_CampaignGround[2].queenAnnouncementUntil > m_TotalTime;
 	const bool redWarning = hostilityWarning || queenWarning;
-	const bool entryObjective = (m_Mode == FirstLevel || m_Mode == OnFoot) &&
-		m_EntryObjectiveUntil > m_TotalTime;
+	const bool entryObjective = groundHud && m_EntryObjectiveUntil > m_TotalTime;
 	const bool queenRetreatNotice = m_Mode == FirstLevel && m_CurrentShip == 2 &&
 		m_CampaignGround[2].queenRetreatNoticeUntil > m_TotalTime;
-	if ((redWarning || queenRetreatNotice || entryObjective) && !m_Paused)
+	const bool shipImpact = flightHud && m_ShipImpactFlash > 0.0f;
+	if ((redWarning || queenRetreatNotice || entryObjective || shipImpact) && !m_Paused)
 	{
-		const float panelWidth = std::min(580.0f, std::max(56.0f, static_cast<float>(width) - 28.0f));
+		const float panelWidth = std::min(580.0f, width - 28.0f);
 		const auto lines = WrapTextToWidth(
-			queenWarning ? L"공허종 여왕이 등장했습니다" :
+			shipImpact ? L"경고: 선체 충격 감지" : queenWarning ? L"공허종 여왕이 등장했습니다" :
 			hostilityWarning ? L"당신은 너무 많은 아군을 사살했습니다. 모든 아군이 당신을 적으로 인식할 것입니다." :
 			queenRetreatNotice ? L"여왕이 도주했습니다. 하지만 곧 돌아올 것입니다." :
 				m_EntryObjective,
@@ -6153,47 +6149,93 @@ void Game::RenderInterface()
 		constexpr float lineHeight = 26.0f;
 		const float textHeight = static_cast<float>(lines.size()) * lineHeight;
 		const float panelHeight = textHeight + 28.0f;
-		m_Renderer->DrawRect(0.0f, 0.0f, panelWidth, panelHeight,
-			redWarning ? 0.22f : 0.025f, redWarning ? 0.015f : 0.10f,
-			redWarning ? 0.025f : 0.24f, 0.76f);
-		m_Renderer->DrawRect(0.0f, panelHeight * 0.5f - 2.0f, panelWidth, 4.0f,
-			redWarning ? 1.0f : 0.12f, redWarning ? 0.045f : 0.60f,
-			redWarning ? 0.075f : 1.0f, 0.90f);
-		float y = textHeight * 0.5f - lineHeight + 5.0f;
+		const float centerY = std::min(0.0f, centerHeaderBottom - panelGap - panelHeight * 0.5f);
+		bannerTop = centerY + panelHeight * 0.5f;
+		bannerBottom = centerY - panelHeight * 0.5f;
+		sidePanelsTop = bannerBottom - panelGap;
+		const bool danger = redWarning || shipImpact;
+		m_Renderer->DrawRect(0.0f, centerY, panelWidth, panelHeight,
+			danger ? 0.22f : 0.025f, danger ? 0.015f : 0.10f,
+			danger ? 0.025f : 0.24f, 0.86f);
+		m_Renderer->DrawRect(0.0f, centerY + panelHeight * 0.5f - 2.0f, panelWidth, 4.0f,
+			danger ? 1.0f : 0.12f, danger ? 0.045f : 0.60f,
+			danger ? 0.075f : 1.0f, 0.90f);
+		float y = centerY + textHeight * 0.5f - lineHeight + 5.0f;
 		for (const std::wstring& line : lines)
 		{
 			m_Renderer->DrawString(-EstimatedTextWidth(line) * 0.5f, y, line,
-				redWarning ? 1.0f : 0.42f, redWarning ? 0.10f : 0.78f,
-				redWarning ? 0.15f : 1.0f, 0.96f);
+				danger ? 1.0f : 0.42f, danger ? 0.10f : 0.78f,
+				danger ? 0.15f : 1.0f, 0.96f);
 			y -= lineHeight;
 		}
 	}
 	if (m_Paused)
 	{
-		m_Renderer->DrawRect(0.0f, 0.0f, 300.0f, 105.0f, 0.01f, 0.015f, 0.025f, 0.95f);
-		m_Renderer->DrawString(-38.0f, 12.0f, L"일시 정지", 0.76f, 0.90f, 0.94f, 1.0f);
-		m_Renderer->DrawString(
-			-88.0f, -18.0f, L"계속하려면 ESC를 누르십시오", 0.48f, 0.63f, 0.68f, 1.0f);
+		const float centerY = std::min(0.0f, centerHeaderBottom - panelGap - 52.5f);
+		sidePanelsTop = centerY - 52.5f - panelGap;
+		m_Renderer->DrawRect(0.0f, centerY, 300.0f, 105.0f, 0.01f, 0.015f, 0.025f, 0.95f);
+		const std::wstring title = L"일시 정지";
+		const std::wstring instruction = L"계속하려면 ESC를 누르십시오";
+		m_Renderer->DrawString(-EstimatedTextWidth(title) * 0.5f, centerY + 12.0f,
+			title, 0.76f, 0.90f, 0.94f, 1.0f);
+		m_Renderer->DrawString(-EstimatedTextWidth(instruction) * 0.5f, centerY - 18.0f,
+			instruction, 0.48f, 0.63f, 0.68f, 1.0f);
 	}
 	if (m_Mode == Complete)
 	{
-		m_Renderer->DrawRect(0.0f, height * 0.27f, 470.0f, 105.0f, 0.01f, 0.02f, 0.035f, 0.94f);
+		const float centerY = std::min(height * 0.27f, missionBottom - panelGap - 52.5f);
+		sidePanelsTop = std::min(sidePanelsTop, centerY - 52.5f - panelGap);
+		m_Renderer->DrawRect(0.0f, centerY, 470.0f, 105.0f, 0.01f, 0.02f, 0.035f, 0.94f);
 		m_Renderer->DrawString(-115.0f,
-			height * 0.27f + 20.0f,
+			centerY + 20.0f,
 			m_CurrentShip == 4 ? L"아스테리온 임무 완료" : L"퀘스트 완료: 마지막 항로",
 			0.32f,
 			0.90f,
 			0.92f,
 			1.0f);
 		m_Renderer->DrawString(-175.0f,
-			height * 0.27f - 8.0f,
+			centerY - 8.0f,
 			m_CurrentShip == 4 ? L"베스퍼 준비 중 · E로 귀환" : L"새 목표: 구조 신호의 근원을 조사하십시오",
 			0.70f,
 			0.72f,
 			0.82f,
 			1.0f);
 		m_Renderer->DrawString(
-			-72.0f, height * 0.27f - 34.0f, L"R 키로 다시 시작", 0.48f, 0.65f, 0.70f, 1.0f);
+			-72.0f, centerY - 34.0f, L"R 키로 다시 시작", 0.48f, 0.65f, 0.70f, 1.0f);
+	}
+
+	if (showLevelUp)
+	{
+		constexpr float levelUpHeight = 101.0f;
+		const float levelUpTop = centerHeaderBottom - panelGap;
+		float centerY = std::min(75.0f, levelUpTop - levelUpHeight * 0.5f);
+		if (bannerTop > bannerBottom)
+			centerY = levelUpTop - levelUpHeight >= bannerTop + panelGap ?
+				std::max(centerY, bannerTop + panelGap + levelUpHeight * 0.5f) :
+				bannerBottom - panelGap - levelUpHeight * 0.5f;
+		const auto drawCentered = [&](float y, const std::wstring& line, float r, float g, float b, float a) {
+			m_Renderer->DrawString(-EstimatedTextWidth(line) * 0.5f, y, line, r, g, b, a);
+		};
+		const float pulse = 0.78f + std::sin(m_TotalTime * 8.0f) * 0.18f;
+		m_Renderer->DrawRect(0.0f, centerY, levelUpWidth, levelUpHeight, 0.025f, 0.08f, 0.075f, 0.94f);
+		drawCentered(centerY + 27.0f, L"레벨 상승", 0.30f, 1.0f, 0.72f, pulse);
+		drawCentered(centerY + 5.0f, L"스탯 포인트 +" + std::to_wstring(StatPointsPerLevel),
+			0.78f, 0.92f, 0.86f, 1.0f);
+		drawCentered(centerY - 17.0f, L"[1] 화력  [2] 기동  [3] 생존", 0.78f, 0.92f, 0.86f, 1.0f);
+		drawCentered(centerY - 39.0f, L"남은 스탯 포인트 " + std::to_wstring(m_StatPoints), 0.52f, 0.72f, 0.70f, 1.0f);
+	}
+
+	const float sidePanelsBottom = std::max(lowerLeftTop, lowerCenterTop) + panelGap;
+	if (m_MessageTimer > 0.0f)
+		drawHudMessage(m_Message, screenLeft + 14.0f, std::min(430.0f, maxSideWidth),
+			sidePanelsBottom, std::min(sidePanelsTop, missionBottom - panelGap), 0.94f, 0.56f, 0.20f);
+	if (m_DialogueTimer > 0.0f && groundHud)
+	{
+		constexpr float minimapBottomOffset = 124.0f + 95.0f;
+		const float dialogueWidth = std::min(500.0f, maxSideWidth);
+		const float dialogueBottom = std::max(screenBottom + progressionTopOffset, lowerCenterTop) + panelGap;
+		drawHudMessage(m_Dialogue, screenRight - 14.0f - dialogueWidth, dialogueWidth, dialogueBottom,
+			std::min(sidePanelsTop, screenTop - minimapBottomOffset - panelGap), 0.20f, 0.76f, 0.84f);
 	}
 }
 
@@ -6217,7 +6259,8 @@ void Game::RenderSpaceMinimap()
 			destination ? 1.0f : 0.52f, destination ? 0.74f : 0.70f, 0.38f, 1.0f);
 	}
 	const ScreenPoint player = project(m_ShipPosition);
-	m_Renderer->DrawDiamond(player.x, player.y, 10.0f, 7.0f, 0.22f, 0.92f, 1.0f, 1.0f);
+	m_Renderer->DrawDiamond(player.x, player.y, 15.0f, 12.0f, 0.02f, 0.16f, 0.21f, 1.0f);
+	m_Renderer->DrawDiamond(player.x, player.y, 11.0f, 8.0f, 0.22f, 0.92f, 1.0f, 1.0f);
 }
 
 void Game::RenderGroundDirectionArrows()
@@ -6443,6 +6486,34 @@ void Game::RenderGameplayMinimap()
 		}
 		break;
 	}
+	const auto projectPersistentMarker = [&](WorldPoint position) {
+		const float dx = position.x - centerTileX;
+		const float dy = position.y - centerTileY;
+		const float extent = std::max(std::fabs(dx), std::fabs(dy));
+		const float insetRadius = radius * 0.89f;
+		const float factor = extent > radius ? insetRadius / extent : 1.0f;
+		return project(centerTileX + dx * factor, centerTileY + dy * factor);
+	};
+	if (erebus && m_CurrentShip == 5)
+	{
+		const auto& defense = m_CampaignGround[5];
+		for (int lane = 0; lane < 4; ++lane)
+		{
+			const auto marker = projectPersistentMarker(HeliosEntrancePosition(lane));
+			const bool active = !defense.complete && lane == defense.entrance;
+			const bool secured = defense.complete || lane < defense.entrance;
+			m_Renderer->DrawDiamond(marker.x, marker.y, 17.0f, 15.0f, 0.10f, 0.09f, 0.07f, 1.0f);
+			m_Renderer->DrawDiamond(marker.x, marker.y, 12.0f, 10.0f,
+				active ? 0.36f : 0.18f, active ? 0.58f : secured ? 0.30f : 0.42f,
+				active ? 1.0f : secured ? 0.62f : 0.84f, 1.0f);
+		}
+	}
+	const WorldPoint dock = !erebus ? TutorialPersonalShipDockPosition :
+		m_CurrentShip == 5 ? HeliosDockPosition() : FirstLevelPersonalShipDockPosition;
+	const auto ship = projectPersistentMarker(dock);
+	m_Renderer->DrawDiamond(ship.x, ship.y, 15.0f, 12.0f, 0.02f, 0.16f, 0.21f, 1.0f);
+	m_Renderer->DrawDiamond(ship.x, ship.y, 11.0f, 8.0f, 0.22f, 0.92f, 1.0f, 1.0f);
+
 	const float playerX = m_Player.x - centerTileX;
 	const float playerY = m_Player.y - centerTileY;
 	m_Renderer->DrawDiamond(centerX + (playerX - playerY) * scaleX,

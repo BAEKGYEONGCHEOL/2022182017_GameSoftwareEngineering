@@ -258,6 +258,8 @@ void PrototypeRenderer::BeginFrame(float r, float g, float b, float a)
 	m_ActorRenderTimeMs = 0.0;
 	m_BatchedVertices.clear();
 	m_TextCommands.clear();
+	m_WorldVertexCount = 0;
+	m_WorldTextCount = 0;
 	++m_FrameNumber;
 	glBindFramebuffer(GL_FRAMEBUFFER, m_SceneFramebuffer);
 	glViewport(0, 0, m_Width, m_Height);
@@ -266,14 +268,25 @@ void PrototypeRenderer::BeginFrame(float r, float g, float b, float a)
 	BeginGpuTimer();
 }
 
+void PrototypeRenderer::BeginHud()
+{
+	m_WorldVertexCount = static_cast<GLsizei>(m_BatchedVertices.size() / 9);
+	m_WorldTextCount = m_TextCommands.size();
+}
+
 void PrototypeRenderer::Present(float timeSeconds)
 {
 	if (!m_Initialized)
 		return;
 	const long long submitStart = PerformanceTicks();
 	const double renderBuildMs = TicksToMilliseconds(submitStart - m_FrameStartTicks);
-	FlushGeometryBatch();
-	FlushTextBatch();
+	const GLsizei sceneVertexCount = UploadGeometryBatch();
+	DrawGeometryBatch(0, m_WorldVertexCount);
+	DrawTextBatch(0, m_WorldTextCount);
+	DrawGeometryBatch(m_WorldVertexCount, sceneVertexCount - m_WorldVertexCount);
+	DrawTextBatch(m_WorldTextCount, m_TextCommands.size());
+	m_BatchedVertices.clear();
+	m_TextCommands.clear();
 	glDisable(GL_BLEND);
 	const float vertices[] = {
 		-1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f};
@@ -472,7 +485,8 @@ void PrototypeRenderer::DrawSpaceBackground(float timeSeconds, float travelX, fl
 	if (!m_Initialized)
 		return;
 
-	FlushGeometryBatch();
+	DrawGeometryBatch(0, UploadGeometryBatch());
+	m_BatchedVertices.clear();
 	const float vertices[] = {
 		-1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f};
 
@@ -566,20 +580,26 @@ void PrototypeRenderer::DrawString(
 	m_TextCommands.push_back(command);
 }
 
-void PrototypeRenderer::FlushGeometryBatch()
+GLsizei PrototypeRenderer::UploadGeometryBatch()
 {
 	if (m_BatchedVertices.empty())
-		return;
-
-	const GLsizei stride = static_cast<GLsizei>(sizeof(float) * 9);
-	const GLsizei vertexCount = static_cast<GLsizei>(m_BatchedVertices.size() / 9);
-	glUseProgram(m_Program);
-	glUniform2f(m_ScreenSizeUniform, static_cast<float>(m_Width), static_cast<float>(m_Height));
+		return 0;
 	glBindBuffer(GL_ARRAY_BUFFER, m_VertexBuffer);
 	glBufferData(GL_ARRAY_BUFFER,
 		static_cast<GLsizeiptr>(m_BatchedVertices.size() * sizeof(float)),
-		&m_BatchedVertices[0],
-		GL_STREAM_DRAW);
+		m_BatchedVertices.data(), GL_STREAM_DRAW);
+	return static_cast<GLsizei>(m_BatchedVertices.size() / 9);
+}
+
+void PrototypeRenderer::DrawGeometryBatch(GLint firstVertex, GLsizei vertexCount)
+{
+	if (vertexCount == 0)
+		return;
+
+	const GLsizei stride = static_cast<GLsizei>(sizeof(float) * 9);
+	glUseProgram(m_Program);
+	glUniform2f(m_ScreenSizeUniform, static_cast<float>(m_Width), static_cast<float>(m_Height));
+	glBindBuffer(GL_ARRAY_BUFFER, m_VertexBuffer);
 	glEnableVertexAttribArray(m_PositionAttribute);
 	glEnableVertexAttribArray(m_ColorAttribute);
 	glEnableVertexAttribArray(m_EffectCoordinateAttribute);
@@ -603,7 +623,7 @@ void PrototypeRenderer::FlushGeometryBatch()
 		GL_FALSE,
 		stride,
 		reinterpret_cast<const void*>(sizeof(float) * 8));
-	glDrawArrays(GL_TRIANGLES, 0, vertexCount);
+	glDrawArrays(GL_TRIANGLES, firstVertex, vertexCount);
 	glDisableVertexAttribArray(m_EffectTypeAttribute);
 	glDisableVertexAttribArray(m_EffectCoordinateAttribute);
 	glDisableVertexAttribArray(m_ColorAttribute);
@@ -611,12 +631,11 @@ void PrototypeRenderer::FlushGeometryBatch()
 	++m_DrawCallCount;
 	++m_BatchCount;
 	m_VertexCount += static_cast<unsigned int>(vertexCount);
-	m_BatchedVertices.clear();
 }
 
-void PrototypeRenderer::FlushTextBatch()
+void PrototypeRenderer::DrawTextBatch(std::size_t firstCommand, std::size_t endCommand)
 {
-	if (m_TextCommands.empty() || m_FontHandle == NULL)
+	if (firstCommand >= endCommand || m_FontHandle == NULL)
 		return;
 
 	glUseProgram(0);
@@ -627,7 +646,7 @@ void PrototypeRenderer::FlushTextBatch()
 	glMatrixMode(GL_MODELVIEW);
 	glPushMatrix();
 	glLoadIdentity();
-	for (size_t commandIndex = 0; commandIndex < m_TextCommands.size(); ++commandIndex)
+	for (std::size_t commandIndex = firstCommand; commandIndex < endCommand; ++commandIndex)
 	{
 		const TextCommand& command = m_TextCommands[commandIndex];
 		std::vector<GLuint> glyphLists;
@@ -655,7 +674,6 @@ void PrototypeRenderer::FlushTextBatch()
 	glMatrixMode(GL_PROJECTION);
 	glPopMatrix();
 	glMatrixMode(GL_MODELVIEW);
-	m_TextCommands.clear();
 }
 
 void PrototypeRenderer::BeginGpuTimer()
