@@ -54,7 +54,7 @@ WorldPoint Game::HeliosDockPosition() const
 const WorldPoint* Game::ActiveHeliosDevice() const
 {
 	const auto& progress = m_CampaignGround[5];
-	return m_Mode == FirstLevel && m_CurrentShip == 5 && progress.started &&
+	return !PurificationComplete() && m_Mode == FirstLevel && m_CurrentShip == 5 && progress.started &&
 		!progress.complete ? &HeliosPosts[progress.entrance] : nullptr;
 }
 
@@ -113,7 +113,7 @@ WorldPoint Game::HeliosGuardFacing(size_t survivorIndex) const
 void Game::GenerateCampaignGround()
 {
 	auto& progress = m_CampaignGround[m_CurrentShip];
-	progress.hostile = m_CurrentShip == 4 && m_CampaignInfamyKills > 0;
+	progress.hostile = !PurificationComplete() && m_CurrentShip == 4 && m_CampaignInfamyKills > 0;
 	if (m_CurrentShip == 5)
 		m_LevelVoidPopulationLimits = VoidPopulationLimits::PerKind(40, 6, 2);
 	m_FirstLevelSize = m_CurrentShip == 2 ? 168 : m_CurrentShip == 5 ? HeliosMapSize : 208;
@@ -315,7 +315,7 @@ void Game::UpdateCampaignGround(float dt)
 	}
 	if (m_CurrentShip == 4)
 		return;
-	if (!progress.started || progress.complete || progress.failed)
+	if (PurificationComplete() || !progress.started || progress.complete || progress.failed)
 		return;
 	progress.elapsed += dt;
 	if (m_CurrentShip == 5)
@@ -407,9 +407,11 @@ std::wstring Game::CampaignGroundPrompt() const
 	const auto& p = m_CampaignGround[m_CurrentShip];
 	if (m_CurrentShip == 2 && IsNear(RecoveryRoom, 2.0f))
 		return L"[E] 회복실 확인";
-	if (m_CurrentShip == 5 && !p.complete && !p.started && IsNear(HeliosPosts[p.entrance], 2.5f))
+	if (!PurificationComplete() && m_CurrentShip == 5 && !p.complete && !p.started &&
+		IsNear(HeliosPosts[p.entrance], 2.5f))
 		return L"[E] 진입로 방어 보고";
-	if (((m_CurrentShip == 2 ? IsNearPurifier() : IsNear(Control, 2.5f)) ||
+	if (!PurificationComplete() &&
+		((m_CurrentShip == 2 ? IsNearPurifier() : IsNear(Control, 2.5f)) ||
 		(m_CurrentShip == 4 && !p.hostile && IsNear(VesperDirector, 2.0f))) &&
 		!p.failed && (m_CurrentShip != 5 || p.complete))
 		return m_CurrentShip == 4 ? (p.hostile ? L"[E] 중앙 관제실" : L"[E] 도시 책임자와 대화") :
@@ -421,8 +423,6 @@ std::wstring Game::CampaignGroundPrompt() const
 		for (const auto& document : m_StoryDocuments)
 			if (IsNear(document.position, 1.6f))
 				return L"[E] 방어 기록 읽기";
-	if (IsNear(m_CurrentShip == 5 ? WorldPoint{HeliosDockPosition().x, HeliosDockPosition().y + 3.0f} : Cockpit, 1.6f) && (!p.started || p.complete))
-		return L"[E] 개인 우주선 출항";
 	return L"";
 }
 
@@ -431,6 +431,12 @@ void Game::InteractCampaignGround()
 	auto& p = m_CampaignGround[m_CurrentShip];
 	if (m_CurrentShip == 2 && IsNear(RecoveryRoom, 2.0f))
 	{
+		if (PurificationComplete())
+		{
+			SetDialogue(L"회복실 · 마지막 환자가 퇴원했습니다. 창가에 놓인 꽃은 그대로 두세요.",
+				RecoveryRoom, 6.0f);
+			return;
+		}
 		SetDialogue(m_CampaignInfamyKills == 0 ?
 			L"방어대: 쓰러지면 착륙장의 우주선에서 복귀하십시오. 그동안 정화 장치는 우리가 지킵니다." :
 			L"회복실: 의료 비콘이 작동 중입니다.", RecoveryRoom, 6.0f);
@@ -460,14 +466,16 @@ void Game::InteractCampaignGround()
 				return;
 			}
 	}
-	if (m_CurrentShip == 5 && !p.complete && !p.started && IsNear(HeliosPosts[p.entrance], 2.5f))
+	if (!PurificationComplete() && m_CurrentShip == 5 && !p.complete && !p.started &&
+		IsNear(HeliosPosts[p.entrance], 2.5f))
 	{
 		p.started = true;
 		p.elapsed = 0.0f;
 		SetMessage(std::wstring(HeliosNames[p.entrance]) + L" 진입로 방어 개시.", 4.0f);
 		return;
 	}
-	if (((m_CurrentShip == 2 ? IsNearPurifier() : IsNear(Control, 2.5f)) ||
+	if (!PurificationComplete() &&
+		((m_CurrentShip == 2 ? IsNearPurifier() : IsNear(Control, 2.5f)) ||
 		(m_CurrentShip == 4 && !p.hostile && IsNear(VesperDirector, 2.0f))) &&
 		(m_CurrentShip != 5 || p.complete))
 	{
@@ -498,12 +506,6 @@ void Game::InteractCampaignGround()
 		else if (m_CurrentShip == 5 && p.complete)
 			SetMessage(L"방어 기록 2건을 모두 조사한 뒤 보고하십시오.", 3.0f);
 		return;
-	}
-	if (IsNear(m_CurrentShip == 5 ? WorldPoint{HeliosDockPosition().x, HeliosDockPosition().y + 3.0f} : Cockpit, 1.6f) && (!p.started || p.complete))
-	{
-		const int destination = m_CurrentShip == 4 ? (p.complete ? 5 : 3) :
-			m_CurrentShip == 5 ? (p.reported ? 2 : 4) : 5;
-		BeginPersonalShipTravel(destination);
 	}
 }
 

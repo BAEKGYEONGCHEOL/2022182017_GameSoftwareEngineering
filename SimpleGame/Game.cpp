@@ -385,10 +385,19 @@ enum SurvivorPattern
 	SurvivorFanatic
 };
 
-const wchar_t* SurvivorRoleName(int pattern)
+const wchar_t* SurvivorRoleName(int pattern, bool afterVictory)
 {
 	if (pattern == LevelSurvivor::VesperDirectorPattern)
 		return L"도시 책임자";
+	if (afterVictory)
+	{
+		if (pattern == SurvivorFrozen)
+			return L"생존자";
+		if (pattern == SurvivorTrembling || pattern == SurvivorSearching)
+			return L"난민";
+		if (pattern == SurvivorHiding)
+			return L"승무원";
+	}
 	const wchar_t* names[] = {
 		L"충격 생존자",
 		L"공포에 떠는 난민",
@@ -402,6 +411,85 @@ const wchar_t* SurvivorRoleName(int pattern)
 		L"귀환교도",
 	};
 	return names[pattern % 10];
+}
+
+std::wstring PostwarDialogue(int ship, const LevelSurvivor& npc)
+{
+	struct Exchange
+	{
+		const wchar_t* greeting;
+		const wchar_t* followUp;
+		const wchar_t* reflection;
+	};
+	static const Exchange lines[][3] = {
+		{ // Noctis
+			{L"불이 들어왔어요! 저기, 언덕 위 집까지 전부요!",
+				L"어머니가 길을 찾을 수 있게 현관등은 밤새 켜 둘 거예요.",
+				L"어머니는 아직 피난선 명단에 없어요. 그래도 오늘은 불 켜진 창문 사진을 찍어 보냈어요."},
+			{L"오늘은 식량 배급 줄에서 누가 노래를 시작했어요. 다들 후렴을 알더라고요.",
+				L"가사를 가르쳐 준 친구가 빠졌어요. 그 애 몫은 제가 불렀어요.",
+				L"어제는 혼자 그 노래를 끝까지 불러 봤어요. 그 애 목소리가 벌써 잘 기억이 안 나요."},
+			{L"대피소 문을 다 열었어요. 이제 마음대로 나가도 된대요.",
+				L"집이 있던 자리에 가 봤어요. 우편함이 아직 서 있더군요.",
+				L"우편함에 딸애가 입학할 학교에서 온 편지가 있었어요. 아직 봉투를 못 뜯었어요."}},
+		{ // Erebus
+			{L"소방차가 돌아왔어요! 저 물줄기 좀 봐요. 애들이 그 밑에서 뛰어놀아요.",
+				L"저 애들, 오늘 처음으로 사이렌 소리를 듣고 밖으로 뛰어나왔어요.",
+				L"저도 같이 뛰어가고 싶은데, 새 의족으로는 아직 저 턱을 못 넘어요. 오늘은 여기서 볼래요."},
+			{L"승전 방송이 나올 때 병동에선 퇴원할 사람 이름을 불렀습니다.",
+				L"명부 한 장이면 되더군요. 입원할 때는 열두 장이었는데.",
+				L"퇴원한 뒤에도 밤마다 없어진 왼손이 아파요. 손을 좀 펴고 싶은데, 그게 안 돼요."},
+			{L"다들 광장에 갔어요. 난 저 벽에 붙은 실종 전단부터 떼려고요.",
+				L"비가 오면 얼굴이 번져요. 안에서 말렸다가 다시 붙여야죠.",
+				L"아들이 실종된 지 벌써 네 해예요. 전단에 있는 얼굴로 알아볼 수 있을까요?"}},
+		{ // Central ruin
+			{L"해냈다! 우리가 지켰어! 전 대원, 이제 집에 가도 된다!",
+				L"교대조가 올 때까지 기다리던 버릇이 남았나 봐요. 발이 안 떨어지네요.",
+				L"집에 간다고 아내한테 메시지를 썼어요. 보낼 곳이 없다는 걸 다 쓰고 나서야 깨달았어요."},
+			{L"다들 환호하길래 나도 소리쳤어요. 옆에서 늘 더 크게 소리치던 녀석이 있었는데.",
+				L"그 녀석 무전기는 아직 켜 뒀어요. 잠깐만 더요.",
+				L"그 녀석 어머니한테 뭐라고 하죠? 마지막으로 한 말이 엄마 좀 불러 달라는 거였어요."},
+			{L"파동이 닿기 직전에 한 마리가 작은 놈들 위에 몸을 덮었어요.",
+				L"보고서에 적을 칸이 없더군요. 그래서 뒷장에 그렸습니다.",
+				L"눈을 감으면 그 작은 놈들이 보여요. 그래서 요 며칠은 해가 뜰 때까지 그림만 그렸어요."}},
+		{ // Asterion
+			{L"복구반입니다. 첫 교전 영상에서 잘려 나간 앞부분을 찾았어요.",
+				L"먼저 발포한 쪽은 우리였어요. 내일 광장에서 원본을 상영할 겁니다.",
+				L"영상 첫머리에 들리는 노크 소리, 제 동료예요. 제가 문을 열어 줬다면 살았을까요?"},
+			{L"기록실에 공허종의 교신이 남아 있어요. 같은 음절이 열일곱 번 반복돼요.",
+				L"마지막에 작은 목소리가 한 번 답해요. 그 뒤로는 아무 소리도 없어요.",
+				L"저도 피난선에 탄 동생을 밤새 저렇게 불렀어요. 저는 끝내 답을 못 들었고요."},
+			{L"진료소에서 사람 이름이 적힌 팔찌를 수습하고 있어요.",
+				L"글자가 지워진 건 따로 뒀어요. 안쪽에 날짜가 남은 것도 있거든요.",
+				L"오늘 아침엔 제가 채워 준 팔찌가 나왔어요. 그 애한테 내일 보자고 했는데."}},
+		{ // Vesper
+			{L"검문소를 걷어 냈어요. 오늘은 신분증 없이도 다리를 건널 수 있어요.",
+				L"강 건너 사는 누나가 저녁 먹으러 오래요. 걸어서 십 분인데 삼 년이 걸렸네요.",
+				L"누나가 우리 막내 몫까지 수저를 놨대요. 다리가 막힌 동안 무슨 일이 있었는지 아직 말 못 했어요."},
+			{L"광장에 승전 깃발이 모자라서 침대 시트까지 꺼냈어요.",
+				L"남은 천으로는 돌아오지 못한 사람들 이름을 걸 거예요.",
+				L"남편 이름을 다 꿰맸는데도 바늘을 못 놓겠어요. 한 땀만 더 뜨면 될 것 같아서요."},
+			{L"그때는 소문만 듣고 당신이 탄 배를 돌려보내라고 했어요.",
+				L"이번엔 내가 직접 본 것만 증언하려고요. 당신이 한 일도, 우리가 한 일도.",
+				L"내가 밀고한 이웃은 아직 안 돌아왔어요. 그 집 아이가 매일 나한테 아버지 소식을 물어요."}},
+		{ // Helios
+			{L"네 진입로 전부 개방! 첫 차가 들어옵니다. 빵을 가득 실었어요!",
+				L"저 냄새 맡아 봐요. 화약 냄새 말고 다른 게 다 나네요.",
+				L"한 조각만 먹고 나머지는 주머니에 넣었어요. 내일도 빵이 온다는 말을 아직은 못 믿겠어요."},
+			{L"오늘 저녁 점호는 내가 맡았어요. 대답이 없는 이름도 끝까지 불렀습니다.",
+				L"마지막엔 다 같이 대답했어요. 여기 있다고.",
+				L"제 이름을 부를 차례가 오면 목이 막힙니다. 그날 저만 걸어서 돌아왔거든요."},
+			{L"방어벽을 허물고 있어요. 돌 하나마다 동료들 낙서가 나와요.",
+				L"이 돌은 학교 계단에 쓸 겁니다. 이름이 보이는 쪽을 위로 놓고요.",
+				L"저기 삐뚤어진 글씨가 제 동생 거예요. 어제는 그 돌 앞에 앉아 한참을 울었어요."}}
+	};
+	const auto& exchange = lines[ship][static_cast<size_t>(npc.survivorId) % 3];
+	const wchar_t* line = exchange.greeting;
+	if (npc.postwarLine == 1)
+		line = exchange.followUp;
+	else if (npc.postwarLine == 2)
+		line = exchange.reflection;
+	return std::wstring(SurvivorRoleName(npc.pattern, true)) + L" · " + line;
 }
 
 std::wstring SurvivorDialogue(const LevelSurvivor& survivor)
@@ -1147,7 +1235,7 @@ void Game::Update(float deltaSeconds)
 		if (m_PlayerHealth <= 0.0f && (m_Mode == OnFoot || m_Mode == FirstLevel))
 		{
 			waitingForPlayerRespawn = true;
-			if (m_Mode == FirstLevel && m_CurrentShip == 5)
+			if (m_Mode == FirstLevel && m_CurrentShip == 5 && !PurificationComplete())
 				RestartHelios(L"패배 · 플레이어가 사망했습니다. 첫 진입로부터 다시 시작합니다.");
 			else if (m_CurrentShip == 2 && m_CampaignGround[2].failed)
 			{
@@ -1184,10 +1272,10 @@ void Game::Update(float deltaSeconds)
 				m_PlayerDeathTimer -= deltaSeconds;
 				if (m_PlayerDeathTimer <= 0.0f && !(m_CurrentShip == 2 && m_CampaignGround[2].failed))
 				{
-					m_Player = m_CurrentShip == 2 ? WorldPoint{FirstLevelPersonalShipDockPosition.x + 5.0f,
-						FirstLevelPersonalShipDockPosition.y} :
-						m_Mode == FirstLevel ? WorldPoint{-52.0f, -57.0f}
-						: WorldPoint{-23.0f, -28.0f};
+					const WorldPoint dock = m_CurrentShip == 5 ? HeliosDockPosition() :
+						m_Mode == FirstLevel ? FirstLevelPersonalShipDockPosition :
+						TutorialPersonalShipDockPosition;
+					m_Player = {dock.x + 5.0f, dock.y};
 					ResetKillProgress();
 					m_PlayerHealth = m_PlayerMaxHealth;
 					if (m_CurrentShip == 2)
@@ -1229,7 +1317,7 @@ void Game::Update(float deltaSeconds)
 				if (m_CurrentShip != 0)
 				{
 					m_Mode = FirstLevel;
-					m_Quest = ExploreErebus;
+					m_Quest = PurificationComplete() ? QuestComplete : ExploreErebus;
 					if (m_GroundStates[m_CurrentShip].visited)
 						SwapGroundState(m_CurrentShip);
 					else if (m_CurrentShip == 1)
@@ -1238,6 +1326,15 @@ void Game::Update(float deltaSeconds)
 						GenerateAsterion();
 					else
 						GenerateCampaignGround();
+					if (PurificationComplete() && m_CurrentShip != 2)
+					{
+						if (!m_GroundStates[m_CurrentShip].visited)
+						{
+							PurifyRegion(m_Enemies, m_VoidPortals);
+							PrepareLiberatedRegion(m_CurrentShip, m_LevelSurvivors, m_StoryDocuments);
+						}
+						PlacePortalRemains();
+					}
 					m_GroundStates[m_CurrentShip].visited = true;
 					const WorldPoint dock = m_CurrentShip == 5 ? HeliosDockPosition() :
 						FirstLevelPersonalShipDockPosition;
@@ -1248,7 +1345,7 @@ void Game::Update(float deltaSeconds)
 						CaptureDefenseEntry();
 					ShowEntryObjective();
 				}
-				else if (m_CurrentShip == 0 && m_Quest == ReturnToNoctis)
+				else if (!PurificationComplete() && m_CurrentShip == 0 && m_Quest == ReturnToNoctis)
 				{
 					m_Mode = OnFoot;
 					SwapGroundState(0);
@@ -1261,9 +1358,12 @@ void Game::Update(float deltaSeconds)
 				{
 					m_Mode = OnFoot;
 					SwapGroundState(0);
+					if (PurificationComplete())
+						PlacePortalRemains();
 					m_GroundStates[0].visited = true;
 					m_Player = {-23.0f, -28.0f};
-					m_Quest = m_NoctisSystemsOnline ? BoardPersonalShipToErebus :
+					m_Quest = PurificationComplete() ? QuestComplete :
+						m_NoctisSystemsOnline ? BoardPersonalShipToErebus :
 						m_CoreRecovered ? ActivateNoctisSystems : FindCore;
 					RebuildMonitoringMapCache();
 					ShowEntryObjective();
@@ -1368,17 +1468,12 @@ void Game::InteractWithErebus()
 				ReadFieldRecord(document, records);
 				return;
 			}
-		if (IsNear(AsterionWitnessPosition, 2.0f))
+		if (!PurificationComplete() && IsNear(AsterionWitnessPosition, 2.0f))
 		{
 			m_AsterionWitnessHeard = true;
 			SetDialogue(L"공허종 증언자: 너희는 경계 너머를 빈 땅이라 불렀다. 그곳에는 우리 새끼들이 있었다.",
 				AsterionWitnessPosition, 8.0f);
 			return;
-		}
-		if (IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
-		{
-			m_AsterionRouteComplete |= AllStoryDocumentsRead() && m_AsterionWitnessHeard;
-			BeginPersonalShipTravel(m_AsterionRouteComplete ? 4 : 1);
 		}
 		return;
 	}
@@ -1399,12 +1494,6 @@ void Game::InteractWithErebus()
 		ReadFieldRecord(document, records);
 		return;
 	}
-	if (AllStoryDocumentsRead() && IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
-	{
-		m_Quest = FlyToAsterion;
-		BeginPersonalShipTravel(3);
-		return;
-	}
 	for (auto& npc : m_LevelSurvivors)
 		if (npc.health > 0 && !npc.confused && IsNear(npc.position, 1.4f))
 		{
@@ -1414,8 +1503,189 @@ void Game::InteractWithErebus()
 		}
 }
 
+int Game::NearbyPostwarSpeaker() const
+{
+	if (!PurificationComplete() || (m_Mode != FirstLevel && m_Mode != OnFoot))
+		return -1;
+	const auto& people = m_Mode == OnFoot ? m_TutorialSurvivors : m_LevelSurvivors;
+	float closest = 1.6f;
+	int speaker = -1;
+	for (size_t i = 0; i < people.size(); ++i)
+	{
+		const auto& npc = people[i];
+		if (npc.health <= 0.0f || npc.guardReportAt > m_TotalTime)
+			continue;
+		const float distance = Length(npc.position.x - m_Player.x, npc.position.y - m_Player.y);
+		if (distance <= closest)
+		{
+			closest = distance;
+			speaker = static_cast<int>(i);
+		}
+	}
+	return speaker;
+}
+
+void Game::PrepareLiberatedRegion(int ship, std::vector<LevelSurvivor>& survivors,
+	std::vector<StoryDocument>& documents)
+{
+	int next = static_cast<int>(std::count_if(documents.begin(), documents.end(),
+		[](const StoryDocument& record) { return record.readingOrder >= 0; }));
+	for (auto& record : documents)
+	{
+		if (record.readingOrder < 0)
+			record.readingOrder = next++;
+		record.read = true;
+	}
+
+	// Asterion has no living human residents before the recovery team arrives.
+	if (ship == 3)
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			const WorldPoint point = {-50.0f, -60.0f + i * 3.0f};
+			survivors.push_back({point, 900 + i, false,
+				i == 2 ? SurvivorMedic : SurvivorSignalAnalyst, 3.0f, 0.0f, 0.0f, 0.0f,
+				point, false, false, {-1.0f, 0.0f}, -1});
+		}
+	}
+	for (auto& npc : survivors)
+	{
+		npc.postwarLine = 0;
+		npc.fear = npc.fleeUntil = npc.fireCooldown = 0.0f;
+		npc.confused = false;
+		npc.squadId = -1;
+	}
+}
+
+void Game::CompleteCampaign()
+{
+	m_Quest = QuestComplete;
+	m_NoctisCombatCleared = m_CoreRecovered = m_NoctisSystemsOnline = true;
+	m_ErebusSystemsOnline = m_SignalChecked = true;
+	m_AsterionRouteComplete = m_AsterionWitnessHeard = true;
+	for (bool& active : m_LevelEngineActive)
+		active = true;
+	int next = static_cast<int>(std::count_if(m_TutorialRecordOrder, m_TutorialRecordOrder + 3,
+		[](int order) { return order >= 0; }));
+	for (int& order : m_TutorialRecordOrder)
+		if (order < 0)
+			order = next++;
+	for (auto& npc : m_NeutralNpcs)
+	{
+		npc.talked = false;
+		npc.hostileFireCooldown = 0.0f;
+	}
+	ResetKillProgress();
+	m_CampaignGround[5].entrance = 4;
+	m_CampaignGround[5].reported = true;
+	for (int ship = 0; ship < 6; ++ship)
+	{
+		auto& progress = m_CampaignGround[ship];
+		progress.complete = true;
+		progress.started = false;
+		progress.hostile = false;
+		if (ship == 2)
+		{
+			PrepareLiberatedRegion(ship, m_LevelSurvivors, m_StoryDocuments);
+			continue;
+		}
+		auto& state = m_GroundStates[ship];
+		if (!state.visited)
+			continue;
+		PurifyRegion(state.enemies, state.portals);
+		PrepareLiberatedRegion(ship, ship == 0 ? m_TutorialSurvivors : state.survivors,
+			state.documents);
+	}
+}
+
+WorldPoint Game::BoardingPosition() const
+{
+	if (m_CurrentShip == 0)
+		return TutorialPersonalShipCockpitPosition;
+	if (m_CurrentShip == 5)
+	{
+		const WorldPoint dock = HeliosDockPosition();
+		return {dock.x, dock.y + 3.0f};
+	}
+	return FirstLevelPersonalShipCockpitPosition;
+}
+
+void Game::PurifyRegion(std::vector<Enemy>& enemies, std::vector<VoidPortal>& portals)
+{
+	for (Enemy& enemy : enemies)
+	{
+		enemy.active = false;
+		enemy.health = 0;
+		enemy.moving = false;
+		enemy.healthBarUntil = enemy.hitFlashUntil = 0.0f;
+		enemy.purifiedAt = -1.0f;
+	}
+	for (VoidPortal& portal : portals)
+	{
+		portal.health = 0;
+		portal.healthBarUntil = portal.hitFlashUntil = 0.0f;
+		portal.rebuildRemaining = 0.0f;
+	}
+}
+
+void Game::PlacePortalRemains()
+{
+	// Some regions have only portals until their first spawn timer expires.
+	if (!m_Enemies.empty())
+		return;
+	for (const VoidPortal& portal : m_VoidPortals)
+	{
+		for (int i = 0; i < 8; ++i)
+		{
+			const float angle = (i + portal.size) * Pi * 0.25f;
+			const WorldPoint facing = {std::cos(angle), std::sin(angle)};
+			const float offset = 2.0f + portal.size;
+			const WorldPoint point = {portal.position.x + facing.x * offset,
+				portal.position.y + facing.y * offset};
+			const bool walkable = m_Mode == FirstLevel ?
+				IsFirstLevelAreaWalkable(point.x, point.y, 0.5f) : CanMoveTo(point.x, point.y, 0.5f);
+			if (!walkable)
+				continue;
+			Enemy corpse{point, 0, false, 0.0f, point, angle, facing, false};
+			corpse.kind = portal.size == 3 ? VoidKind::Heavy :
+				portal.size == 2 ? VoidKind::Ranged : VoidKind::Quadruped;
+			m_Enemies.push_back(corpse);
+			break;
+		}
+	}
+}
+
+int Game::DepartureDestination() const
+{
+	if (PurificationComplete())
+		return m_CurrentShip;
+	switch (m_CurrentShip)
+	{
+	case 0:
+		return m_Quest == BoardPersonalShipToStation ? 2 : 1;
+	case 1:
+		return AllStoryDocumentsRead() ? 3 : 0;
+	case 3:
+		return AllStoryDocumentsRead() && m_AsterionWitnessHeard ? 4 : 1;
+	case 4:
+		return m_CampaignGround[4].complete ? 5 : 3;
+	case 5:
+		return m_CampaignGround[5].reported ? 2 : 4;
+	default:
+		return -1;
+	}
+}
+
 void Game::BeginPersonalShipTravel(int destinationShip)
 {
+	if (destinationShip < 0)
+	{
+		SetMessage(L"정화 장치 방어를 완료한 뒤 출항할 수 있습니다.", 3.0f);
+		return;
+	}
+	if (m_CurrentShip == 3 && destinationShip == 4)
+		m_AsterionRouteComplete = true;
+	m_DialogueTimer = 0.0f;
 	SwapGroundState(m_CurrentShip);
 	m_GroundStates[m_CurrentShip].visited = true;
 	m_Projectiles.clear();
@@ -1426,7 +1696,9 @@ void Game::BeginPersonalShipTravel(int destinationShip)
 	m_ShipVelocity = {0.0f, 0.0f};
 	m_ShipAngle = ShipUpHeading;
 	m_Mode = ShipControl;
-	SetMessage(L"개인 우주선 출항. 방향키로 조종하고 목적지 근처에서 E를 누르십시오.", 5.0f);
+	SetMessage(PurificationComplete() ?
+		L"자유 비행 · 방향키로 이동하고 원하는 행성 근처에서 E를 누르십시오." :
+		L"개인 우주선 출항. 방향키로 조종하고 목적지 근처에서 E를 누르십시오.", 5.0f);
 }
 
 void Game::SwapGroundState(int ship)
@@ -1486,7 +1758,8 @@ int Game::NearbyLandingPlanet() const
 	float closest = 1.0e9f;
 	for (int ship = 0; ship < 6; ++ship)
 	{
-		if (ship != m_TravelDestinationShip && !m_GroundStates[ship].visited &&
+		if (!PurificationComplete() && ship != m_TravelDestinationShip &&
+			!m_GroundStates[ship].visited &&
 			!(ship == 4 && m_AsterionRouteComplete))
 			continue;
 		const WorldPoint point = FixedShipPosition(ship);
@@ -1898,7 +2171,7 @@ void Game::UpdatePurificationWave(float dt)
 		return;
 
 	progress.waveRadius = -1.0f;
-	progress.complete = true;
+	CompleteCampaign();
 	m_Enemies.clear();
 	SetMessage(L"정화 장치 가동 완료. 공허종의 생체 신호가 사라졌습니다.", 10.0f);
 	SetDialogue(L"정화 파동이 도시를 지나갔다. 누군가는 환호했고, 누군가는 말없이 무기를 내렸다.",
@@ -2195,7 +2468,14 @@ public:
 	{
 		for (const Enemy& enemy : game.m_Enemies)
 		{
-			if (enemy.purifiedAt >= 0.0f)
+			if (game.PurificationComplete())
+			{
+				const auto foot = game.WorldToScreen(enemy.position.x, enemy.position.y);
+				if (std::fabs(foot.x) > game.m_Renderer->Width() * 0.5f + 180.0f ||
+					std::fabs(foot.y) > game.m_Renderer->Height() * 0.5f + 180.0f)
+					continue;
+			}
+			else if (enemy.purifiedAt >= 0.0f)
 			{
 				if (game.m_TotalTime - enemy.purifiedAt >= PurificationDeathSeconds)
 					continue;
@@ -2265,7 +2545,7 @@ void Game::UpdateGroundCharacters(float dt)
 	HumanCharacter::Update(*this, dt);
 	const auto afterHuman = Clock::now();
 	UpdateProjectiles(dt);
-	if (m_Mode == FirstLevel && m_CurrentShip == 5)
+	if (m_Mode == FirstLevel && m_CurrentShip == 5 && !PurificationComplete())
 	{
 		const bool deviceDestroyed = m_CampaignGround[5].heliosDeviceHealth <= 0.0f;
 		if (deviceDestroyed || m_PlayerHealth <= 0.0f)
@@ -2282,7 +2562,16 @@ void Game::UpdateGroundCharacters(float dt)
 	m_ProjectileCollisionTimeMs = std::chrono::duration<double, std::milli>(Clock::now() - afterHuman).count();
 	if (m_PlayerHealth > 0.0f && (m_KeyPressed['e'] || m_KeyPressed['E']))
 	{
-		if (m_Mode == FirstLevel)
+		const int speaker = NearbyPostwarSpeaker();
+		if (IsNear(BoardingPosition(), 1.6f))
+			BeginPersonalShipTravel(DepartureDestination());
+		else if (speaker >= 0)
+		{
+			auto& npc = (m_Mode == OnFoot ? m_TutorialSurvivors : m_LevelSurvivors)[speaker];
+			SetDialogue(PostwarDialogue(m_CurrentShip, npc), npc.position, 7.0f);
+			npc.postwarLine = (npc.postwarLine + 1) % 3;
+		}
+		else if (m_Mode == FirstLevel)
 			InteractWithErebus();
 		else
 			HandleInteraction();
@@ -2299,6 +2588,8 @@ void Game::DrawGroundCharacters()
 
 void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 {
+	if (game.PurificationComplete())
+		return;
 	game.UpdateVoidPortals(deltaSeconds);
 	VoidPortal::DispatchAssault(game, deltaSeconds);
 	std::vector<LevelSurvivor>& survivors =
@@ -2595,10 +2886,12 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 		if (survivor.health <= 0 || survivor.guardReportAt > game.m_TotalTime)
 			continue;
 
-		const bool withdrawing = game.m_Mode == FirstLevel && game.m_CurrentShip == 2 &&
+		const bool withdrawing = !game.PurificationComplete() &&
+			game.m_Mode == FirstLevel && game.m_CurrentShip == 2 &&
 			!game.NpcsHostileToPlayer() && game.m_CampaignInfamyKills >= 5 &&
 			game.m_PlayerHealth > 0.0f && game.m_PlayerHealth < 35.0f;
-		const bool fleeing = (!survivor.erebusReinforcement || withdrawing) && !survivor.confused &&
+		const bool fleeing = !game.PurificationComplete() && !survivor.confused &&
+			(!survivor.erebusReinforcement || withdrawing) &&
 			survivor.fleeUntil > game.m_TotalTime;
 		if (!fleeing && !survivor.erebusReinforcement && game.m_Mode == FirstLevel && Length(game.m_Player.x - survivor.position.x,
 				game.m_Player.y - survivor.position.y) > 36.0f)
@@ -2735,6 +3028,8 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 			}
 		}
 
+		if (game.PurificationComplete())
+			continue;
 		const bool hostileToPlayer = game.NpcsHostileToPlayer();
 		if (!hostileToPlayer && (fleeing || !survivor.armed))
 			continue;
@@ -3189,8 +3484,9 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			}
 		}
 
-		if ((m_Mode == FirstLevel || m_Mode == OnFoot) &&
-			projectile.ownerType == ProjectileOwnerPlayer)
+		const bool canHitNpcs = !remove && projectile.ownerType == ProjectileOwnerPlayer &&
+			!PurificationComplete();
+		if (canHitNpcs && (m_Mode == FirstLevel || m_Mode == OnFoot))
 		{
 			std::vector<LevelSurvivor>& survivors =
 				m_Mode == FirstLevel ? m_LevelSurvivors : m_TutorialSurvivors;
@@ -3227,7 +3523,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					SetMessage(L"아군을 계속 사살하면 당신에 대한 인식이 변할 것입니다.", 2.2f);
 			}
 		}
-		if (m_Mode == OnFoot && projectile.ownerType == ProjectileOwnerPlayer && !remove &&
+		if (canHitNpcs && !remove && m_Mode == OnFoot &&
 			(!projectile.isSpreadShot || NpcsHostileToPlayer()))
 		{
 			for (size_t npcIndex = 0; npcIndex < m_NeutralNpcs.size() && !remove; ++npcIndex)
@@ -3298,12 +3594,12 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				survivor.health -= 1.0f;
 				survivor.healthBarUntil = m_TotalTime + 3.0f;
 				survivor.hitFlashUntil = m_TotalTime + HitFlashDuration;
-				survivor.fear = std::min(1.0f, survivor.fear + 0.35f);
+				survivor.fear = PurificationComplete() ? 0.0f : std::min(1.0f, survivor.fear + 0.35f);
 				if (projectile.ownerId >= 0 &&
 					static_cast<size_t>(projectile.ownerId) < survivors.size() &&
 					survivors[projectile.ownerId].confused)
 					survivor.FleeFrom(survivors[projectile.ownerId].position, m_TotalTime);
-				survivor.confused = survivor.health > 0 &&
+				survivor.confused = !PurificationComplete() && survivor.health > 0 &&
 					(survivor.confused || (survivor.armed && !survivor.erebusReinforcement));
 				remove = true;
 				SetMessage(L"피아식별 실패로 생존자 사이에 총격이 발생했습니다.", 2.0f);
@@ -3514,6 +3810,21 @@ void Game::HandleInteraction()
 		NeutralNpc& npc = m_NeutralNpcs[i];
 		if (npc.dead || !IsNear(npc.position, 1.25f))
 			continue;
+		if (PurificationComplete())
+		{
+			const wchar_t* line = nullptr;
+			if (npc.dialogueId == 0)
+				line = npc.talked ?
+					L"통신장교 서윤 · 구조 요청이 섞인 원본을 전 항성계에 보냈어요. 이번엔 아무것도 지우지 않았어요." :
+					L"통신장교 서윤 · 승전 방송을 세 번이나 틀었어요. 그쪽 주파수에서 답이 올까 봐 매번 사이를 비워 뒀죠.";
+			else
+				line = npc.talked ?
+					L"정비사 라울 · 냉각관 옆에 동료들 이름을 새겼어요. 다음에 수리하러 오는 사람도 알 수 있게요." :
+					L"정비사 라울 · 발전기가 돌아가요! 오늘 밤엔 대피소에서 따뜻한 물로 씻을 수 있어요.";
+			SetDialogue(line, npc.position, 7.0f);
+			npc.talked = !npc.talked;
+			return;
+		}
 		if (npc.dialogueId == 0)
 		{
 			SetDialogue(npc.talked ? L"통신장교 서윤: 공허종의 신호에도 구조 요청이 섞여 있었어요. "
@@ -3582,19 +3893,6 @@ void Game::HandleInteraction()
 		m_Quest = BoardPersonalShipToErebus;
 		SetMessage(L"노크티스 전력 복구 완료. 착륙장의 개인 우주선으로 돌아가 에레보스로 출항하십시오.", 5.0f);
 		return;
-	}
-	if ((m_Quest == BoardPersonalShipToErebus || m_GroundStates[1].visited) &&
-		IsNear(TutorialPersonalShipCockpitPosition, 1.6f))
-	{
-		m_Quest = FlyToSignal;
-		BeginPersonalShipTravel(1);
-		return;
-	}
-	if (m_Quest == BoardPersonalShipToStation &&
-		IsNear(TutorialPersonalShipCockpitPosition, 1.6f))
-	{
-		m_Quest = FlyToStation;
-		BeginPersonalShipTravel(2);
 	}
 }
 
@@ -3809,6 +4107,11 @@ ScreenPoint Game::WorldToScreen(float x, float y, float height) const
 
 std::wstring Game::ObjectiveText() const
 {
+	if (PurificationComplete() && m_Mode == ShipControl)
+		return L"자유 비행 · 원하는 행성에 접근해 착륙 [E]";
+	if (PurificationComplete() && (m_Mode == OnFoot || m_Mode == FirstLevel))
+		return std::wstring(FixedShipName(m_CurrentShip)) +
+			L" · 정화 완료 · 개인 우주선에서 자유 출항 [E]";
 	if (m_Mode == ShipControl || m_Mode == Transition)
 		return std::wstring(L"항로 목표 · ") + FixedShipName(m_TravelDestinationShip);
 	if (m_Mode == Complete)
@@ -3851,6 +4154,8 @@ std::wstring Game::ObjectiveText() const
 
 std::vector<std::wstring> Game::ObjectiveLines() const
 {
+	if (PurificationComplete())
+		return {ObjectiveText()};
 	std::vector<std::wstring> objectives;
 	const auto destroyed = std::count_if(m_VoidPortals.begin(), m_VoidPortals.end(),
 		[](const VoidPortal& portal) { return portal.health <= 0; });
@@ -3890,7 +4195,8 @@ std::string Game::BuildMonitoringJson() const
 		case Complete: modeName = "complete"; break;
 		default: break;
 	}
-	const char* currentRegion = m_CurrentShip == 4 ? "vesper" : m_CurrentShip == 3 ? "asterion" :
+	const char* currentRegion = m_CurrentShip == 5 ? "helios" :
+		m_CurrentShip == 4 ? "vesper" : m_CurrentShip == 3 ? "asterion" :
 		m_CurrentShip == 2 ? "station" : m_CurrentShip == 1 ? "erebus" : "noctis";
 	const bool erebusActive = m_Mode == FirstLevel && m_CurrentShip == 1;
 	const bool asterionActive = m_Mode == FirstLevel && m_CurrentShip == 3;
@@ -3925,10 +4231,15 @@ std::string Game::BuildMonitoringJson() const
 	const std::string noctisStatus = m_CurrentShip == 0
 		? (m_CoreRecovered ? "current_secured" : "current_emergency")
 		: (m_CoreRecovered ? "secured" : "emergency");
-	const std::string erebusStatus = !erebusGenerated
+	const auto secured = [this](int ship)
+	{
+		return m_CurrentShip == ship ? "current_secured" : "secured";
+	};
+	const std::string erebusStatus = PurificationComplete() ? secured(1) : !erebusGenerated
 		? "unvisited"
 		: (m_CurrentShip == 1 ? "current_contested" : "contested");
-	const std::string stationStatus = m_CurrentShip == 2 ? "current_reached" : "unvisited";
+	const std::string stationStatus = PurificationComplete() ? secured(2) :
+		m_CurrentShip == 2 ? "current_reached" : "unvisited";
 
 	std::ostringstream json;
 	json << std::fixed << std::setprecision(2);
@@ -3942,14 +4253,16 @@ std::string Game::BuildMonitoringJson() const
 		 << ",\"status\":" << JsonString(noctisStatus)
 		 << ",\"npcAlive\":" << noctisNpcAlive << ",\"npcTotal\":" << noctisNpcTotal
 		 << ",\"mobAlive\":" << noctisMobAlive << ",\"mobTotal\":" << noctisMobTotal
-		 << ",\"atmosphere\":{\"profile\":\"emergency_recovery\",\"fear\":64,\"contamination\":18,\"power\":"
+		 << ",\"atmosphere\":{\"profile\":\"emergency_recovery\",\"fear\":"
+			<< (PurificationComplete() ? 0 : 64) << ",\"contamination\":18,\"power\":"
 		 << (m_NoctisSystemsOnline ? 82 : 24) << "}"
 		 << ",\"mapAvailable\":true,\"bounds\":{\"minX\":-34,\"maxX\":22,\"minY\":-34,\"maxY\":22}},";
 	json << "{\"id\":\"erebus\",\"name\":" << JsonString(L"거대 행성 에레보스")
 		 << ",\"status\":" << JsonString(erebusStatus)
 		 << ",\"npcAlive\":" << erebusNpcAlive << ",\"npcTotal\":" << erebusNpcTotal
 		 << ",\"mobAlive\":" << erebusMobAlive << ",\"mobTotal\":" << erebusMobTotal
-		 << ",\"atmosphere\":{\"profile\":\"contested_refugee_ship\",\"fear\":88,\"contamination\":73,\"power\":"
+		 << ",\"atmosphere\":{\"profile\":\"contested_refugee_ship\",\"fear\":"
+			<< (PurificationComplete() ? 0 : 88) << ",\"contamination\":73,\"power\":"
 		 << (m_ErebusSystemsOnline ? 68 : 19) << "}"
 		 << ",\"mapAvailable\":" << (erebusGenerated ? "true" : "false")
 		 << ",\"bounds\":{\"minX\":" << -erebusSize / 2
@@ -3959,22 +4272,27 @@ std::string Game::BuildMonitoringJson() const
 	const ShipLevelProfile remoteShipProfiles[] = {
 		Level02AsterionProfile(), Level03VesperProfile(), Level04HeliosProfile()};
 	json << "{\"id\":\"asterion\",\"name\":" << JsonString(L"잠식된 거대 행성 아스테리온")
-		<< ",\"status\":" << JsonString(asterionActive ? "current_contested" :
+		<< ",\"status\":" <<
+			JsonString(PurificationComplete() ? secured(3) : asterionActive ? "current_contested" :
 			m_GroundStates[3].visited ? "contested" : "unvisited")
 		<< ",\"npcAlive\":" << living(asterionNpcs) << ",\"npcTotal\":" << asterionNpcs.size()
 		<< ",\"mobAlive\":" << living(asterionEnemies) << ",\"mobTotal\":" << asterionEnemies.size()
-		<< ",\"atmosphere\":{\"profile\":\"quarantine_silence\",\"fear\":79,\"contamination\":61,\"power\":46}"
+		<< ",\"atmosphere\":{\"profile\":\"quarantine_silence\",\"fear\":"
+			<< (PurificationComplete() ? 0 : 79) << ",\"contamination\":61,\"power\":46}"
 		<< ",\"mapAvailable\":" << (m_GroundStates[3].visited ? "true" : "false")
 		<< ",\"bounds\":{\"minX\":-360,\"maxX\":359,\"minY\":-360,\"maxY\":359}},";
 	for (int profileIndex = 1; profileIndex < 3; ++profileIndex)
 	{
 		const ShipLevelProfile& profile = remoteShipProfiles[profileIndex];
 		json << "{\"id\":" << JsonString(profile.id) << ",\"name\":" << JsonString(profile.name)
-			 << ",\"status\":" << JsonString(profile.status)
+			 << ",\"status\":" <<
+				JsonString(PurificationComplete() ? secured(profileIndex + 3) : profile.status)
 			 << ",\"npcAlive\":" << profile.npcAlive << ",\"npcTotal\":" << profile.npcTotal
-			 << ",\"mobAlive\":" << profile.voidAlive << ",\"mobTotal\":" << profile.voidTotal
+			 << ",\"mobAlive\":" << (PurificationComplete() ? 0 : profile.voidAlive)
+				<< ",\"mobTotal\":" << profile.voidTotal
 			 << ",\"atmosphere\":{\"profile\":" << JsonString(profile.atmosphereProfile)
-			 << ",\"fear\":" << profile.fear << ",\"contamination\":" << profile.contamination
+			 << ",\"fear\":" << (PurificationComplete() ? 0 : profile.fear)
+				<< ",\"contamination\":" << profile.contamination
 			 << ",\"power\":" << profile.power << "}"
 			 << ",\"mapAvailable\":false,\"bounds\":{\"minX\":-64,\"maxX\":64,\"minY\":-64,\"maxY\":64}},";
 	}
@@ -3989,7 +4307,7 @@ std::string Game::BuildMonitoringJson() const
 		 << ",\"position\":{\"x\":" << m_Player.x << ",\"y\":" << m_Player.y << "}},";
 	json << "\"npcs\":[";
 	bool firstNpc = true;
-	auto appendNpc = [&json, &firstNpc](const std::string& id,
+	auto appendNpc = [this, &json, &firstNpc](const std::string& id,
 		const std::wstring& name,
 		const char* region,
 		const char* state,
@@ -4000,6 +4318,11 @@ std::string Game::BuildMonitoringJson() const
 		int squad,
 		const WorldPoint& position)
 	{
+		if (PurificationComplete() && health > 0.0f)
+		{
+			state = "stable";
+			fear = 0.0f;
+		}
 		if (!firstNpc)
 			json << ',';
 		firstNpc = false;
@@ -4019,7 +4342,8 @@ std::string Game::BuildMonitoringJson() const
 			? "dead"
 			: (npc.confused ? "panic" : (npc.fear >= 0.60f ? "frightened" : "stable"));
 		appendNpc("noctis_survivor_" + std::to_string(index),
-			SurvivorRoleName(npc.pattern), "noctis", state, npc.health, 3.0f, npc.fear, npc.armed, npc.squadId, npc.position);
+			SurvivorRoleName(npc.pattern, PurificationComplete()), "noctis", state,
+				npc.health, 3.0f, npc.fear, npc.armed, npc.squadId, npc.position);
 	}
 	for (size_t index = 0; index < m_NeutralNpcs.size(); ++index)
 	{
@@ -4037,7 +4361,8 @@ std::string Game::BuildMonitoringJson() const
 				? "dead"
 				: (npc.confused ? "panic" : (npc.fear >= 0.60f ? "frightened" : "stable"));
 			appendNpc(std::string(region) + "_survivor_" + std::to_string(index),
-				SurvivorRoleName(npc.pattern), region, state, npc.health, 3.0f, npc.fear, npc.armed, npc.squadId, npc.position);
+				SurvivorRoleName(npc.pattern, PurificationComplete()), region, state,
+					npc.health, 3.0f, npc.fear, npc.armed, npc.squadId, npc.position);
 		}
 	};
 	appendSurvivors(erebusNpcs, "erebus");
@@ -4125,7 +4450,7 @@ std::string Game::BuildMonitoringJson() const
 		appendObject(std::string(region) + "_personal_ship", L"개인 우주선", region, "ship",
 			FirstLevelPersonalShipDockPosition);
 	}
-	if (m_GroundStates[3].visited)
+	if (!PurificationComplete() && m_GroundStates[3].visited)
 		appendObject("asterion_witness", L"공허종 증언자", "asterion", "terminal", AsterionWitnessPosition);
 	json << "]}";
 	return json.str();
@@ -4215,20 +4540,30 @@ std::wstring Game::InteractionText() const
 			return L"";
 		return std::wstring(L"[E] 착륙 · ") + FixedShipName(landing);
 	}
+	if ((m_Mode == FirstLevel || m_Mode == OnFoot) && IsNear(BoardingPosition(), 1.6f))
+	{
+		const int destination = DepartureDestination();
+		if (destination < 0)
+			return L"정화 임무 완료 후 출항 가능";
+		return PurificationComplete() ? L"[E] 개인 우주선 출항 · 모든 행성 자유 이동" :
+			std::wstring(L"[E] 출항 · ") + FixedShipName(destination);
+	}
+	const int speaker = NearbyPostwarSpeaker();
+	if (speaker >= 0)
+	{
+		const auto& npc = (m_Mode == OnFoot ? m_TutorialSurvivors : m_LevelSurvivors)[speaker];
+		return std::wstring(L"[E] 대화 · ") + SurvivorRoleName(npc.pattern, true);
+	}
 	if (m_Mode == FirstLevel)
 	{
 		if (m_CurrentShip == 2 || m_CurrentShip >= 4)
 			return CampaignGroundPrompt();
-		if (m_CurrentShip == 3 && IsNear(AsterionWitnessPosition, 2.0f))
+		if (!PurificationComplete() && m_CurrentShip == 3 &&
+			IsNear(AsterionWitnessPosition, 2.0f))
 			return L"[E] 공허종 증언 듣기";
 		for (const auto& document : m_StoryDocuments)
 			if (IsNear(document.position, 1.6f))
 				return L"[E] 현장 자료 읽기";
-		if (m_CurrentShip == 3 && IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
-			return AllStoryDocumentsRead() && m_AsterionWitnessHeard ?
-				L"[E] 베스퍼로 출항" : L"[E] 에레보스로 출항";
-		if (AllStoryDocumentsRead() && IsNear(FirstLevelPersonalShipCockpitPosition, 1.6f))
-			return L"[E] 개인 우주선으로 출항";
 		for (const auto& npc : m_LevelSurvivors)
 			if (npc.health > 0 && !npc.confused && IsNear(npc.position, 1.4f))
 				return L"[E] 생존자와 대화";
@@ -4242,10 +4577,6 @@ std::wstring Game::InteractionText() const
 		if (m_Quest == ActivateNoctisSystems)
 			return L"[E] 노크티스 시스템 복구";
 	}
-	if ((m_Quest == BoardPersonalShipToErebus || m_Quest == BoardPersonalShipToStation) &&
-		IsNear(TutorialPersonalShipCockpitPosition, 1.6f))
-		return m_Quest == BoardPersonalShipToErebus ? L"[E] 개인 우주선으로 에레보스 출항"
-												 : L"[E] 개인 우주선으로 은하계의 중심 폐허 행성로 출항";
 	for (size_t index = 0; index < m_TutorialSurvivors.size(); ++index)
 	{
 		if (m_TutorialSurvivors[index].health > 0 &&
@@ -4861,7 +5192,7 @@ void Game::RenderSpace()
 		const WorldPoint fixedPosition = FixedShipPosition(fixedShipIndex);
 		const float fixedX = (fixedPosition.x - m_ShipPosition.x) * 0.72f;
 		const float fixedY = (fixedPosition.y - m_ShipPosition.y) * 0.72f;
-		const bool destination = fixedShipIndex == m_TravelDestinationShip;
+		const bool destination = !PurificationComplete() && fixedShipIndex == m_TravelDestinationShip;
 		if (destination)
 		{
 			const float beaconPulse = 0.55f + std::sin(m_TotalTime * 5.0f) * 0.25f;
@@ -4916,7 +5247,7 @@ void Game::RenderSpace()
 	float destinationDirectionX = destinationPosition.x - m_ShipPosition.x;
 	float destinationDirectionY = destinationPosition.y - m_ShipPosition.y;
 	const float destinationDirectionLength = Length(destinationDirectionX, destinationDirectionY);
-	if (destinationDirectionLength > 0.001f)
+	if (!PurificationComplete() && destinationDirectionLength > 0.001f)
 	{
 		destinationDirectionX /= destinationDirectionLength;
 		destinationDirectionY /= destinationDirectionLength;
@@ -5021,7 +5352,7 @@ void Game::DrawLevelSurvivor(const LevelSurvivor& survivor, size_t survivorIndex
 	const float trembleStrength = survivor.pattern == SurvivorTrembling || survivor.confused
 		? 1.4f + survivor.fear * 1.8f
 		: 0.25f;
-	const float tremble =
+	const float tremble = PurificationComplete() ? 0.0f :
 		std::sin(m_TotalTime * (18.0f + survivor.fear * 12.0f) + survivorIndex) * trembleStrength;
 	const float breathing = std::sin(m_TotalTime * 2.1f + survivorIndex) * 0.45f;
 	const float survivorDirectionLength =
@@ -5076,8 +5407,8 @@ void Game::DrawLevelSurvivor(const LevelSurvivor& survivor, size_t survivorIndex
 		}
 	}
 
-	std::wstring label = SurvivorRoleName(survivor.pattern);
-	if (survivor.confused)
+	std::wstring label = SurvivorRoleName(survivor.pattern, PurificationComplete());
+	if (survivor.confused && !PurificationComplete())
 		label += L" [피아식별 불가]";
 	if (survivor.squadId >= 0)
 	{
@@ -5240,6 +5571,12 @@ void Game::RenderFirstLevel()
 		CreateSceneActor("AsterionWitness", AsterionWitnessPosition.x, AsterionWitnessPosition.y,
 			0.0f, 1, AsterionWitnessPosition.x + AsterionWitnessPosition.y, [this](const ActorTransform&) {
 				const auto point = WorldToScreen(AsterionWitnessPosition.x, AsterionWitnessPosition.y);
+				if (PurificationComplete())
+				{
+					m_ModelLibrary.DrawMesh(m_Renderer, "VOID_Quillcaster",
+						point.x, point.y, 19.0f, 0.0f, 0.0f, 0.25f);
+					return;
+				}
 				m_ModelLibrary.DrawMesh(m_Renderer, "VOID_Quillcaster", point.x, point.y, 19.0f);
 				m_Renderer->DrawString(point.x - 60.0f, point.y + 58.0f,
 					L"공허종 증언자", 0.90f, 0.69f, 1.0f, 1.0f);
@@ -5397,22 +5734,25 @@ void Game::RenderInterface()
 			m_Renderer->DrawRect(0.0f, top - 19.0f, textWidth + 24.0f, 30.0f, 0.04f, 0.10f, 0.18f, 0.95f);
 			m_Renderer->DrawString(-textWidth * 0.5f, top - 24.0f, notice, 0.66f, 0.88f, 1.0f, 1.0f);
 		}
-		const bool showRecovery = NpcsHostileToPlayer();
-		const int count = showRecovery ? m_CampaignRecoveryKills : m_CampaignInfamyKills;
-		const int limit = showRecovery ? CampaignRecoveryTarget : CampaignHostilityThreshold;
-		const int percent = std::min(count, limit) * 100 / limit;
-		const float fill = barWidth * percent / 100.0f;
-		m_Renderer->DrawRect(0.0f, panelY, 228.0f, 48.0f, 0.04f, 0.02f, 0.035f, 0.94f);
-		m_Renderer->DrawString(-102.0f, panelY + 4.0f,
-			showRecovery ? L"공허종 처치 " + std::to_wstring(count) + L"/" + std::to_wstring(limit) :
-				L"우호 NPC 사살 " + std::to_wstring(count) + L"명" +
-					L" (" + std::to_wstring(percent) + L"%)",
-			1.0f, 0.82f, 0.82f, 1.0f);
-		m_Renderer->DrawRect(0.0f, panelY - 13.0f, barWidth, 6.0f, 0.19f, 0.06f, 0.08f, 1.0f);
-		if (fill > 0.0f)
-			m_Renderer->DrawRect((fill - barWidth) * 0.5f, panelY - 13.0f, fill, 6.0f,
-				showRecovery ? 0.28f : 0.90f, showRecovery ? 0.70f : 0.12f,
-				showRecovery ? 0.92f : 0.18f, 1.0f);
+		if (!PurificationComplete())
+		{
+			const bool showRecovery = NpcsHostileToPlayer();
+			const int count = showRecovery ? m_CampaignRecoveryKills : m_CampaignInfamyKills;
+			const int limit = showRecovery ? CampaignRecoveryTarget : CampaignHostilityThreshold;
+			const int percent = std::min(count, limit) * 100 / limit;
+			const float fill = barWidth * percent / 100.0f;
+			m_Renderer->DrawRect(0.0f, panelY, 228.0f, 48.0f, 0.04f, 0.02f, 0.035f, 0.94f);
+			m_Renderer->DrawString(-102.0f, panelY + 4.0f,
+				showRecovery ? L"공허종 처치 " + std::to_wstring(count) + L"/" + std::to_wstring(limit) :
+					L"우호 NPC 사살 " + std::to_wstring(count) + L"명" +
+						L" (" + std::to_wstring(percent) + L"%)",
+				1.0f, 0.82f, 0.82f, 1.0f);
+			m_Renderer->DrawRect(0.0f, panelY - 13.0f, barWidth, 6.0f, 0.19f, 0.06f, 0.08f, 1.0f);
+			if (fill > 0.0f)
+				m_Renderer->DrawRect((fill - barWidth) * 0.5f, panelY - 13.0f, fill, 6.0f,
+					showRecovery ? 0.28f : 0.90f, showRecovery ? 0.70f : 0.12f,
+					showRecovery ? 0.92f : 0.18f, 1.0f);
+		}
 		if (m_Mode == FirstLevel && m_CurrentShip == 2)
 		{
 			const auto queen = std::find_if(m_Enemies.begin(), m_Enemies.end(),
@@ -5723,7 +6063,8 @@ void Game::RenderInterface()
 			0.75f,
 			0.80f,
 			1.0f);
-	const bool hostilityWarning = (m_Mode == FirstLevel || m_Mode == OnFoot) &&
+	const bool hostilityWarning = !PurificationComplete() &&
+		(m_Mode == FirstLevel || m_Mode == OnFoot) &&
 		m_CampaignHostilityWarningUntil > m_TotalTime;
 	const bool queenWarning = m_Mode == FirstLevel && m_CurrentShip == 2 &&
 		m_CampaignGround[2].queenAnnouncementUntil > m_TotalTime;
@@ -5800,7 +6141,7 @@ void Game::RenderSpaceMinimap()
 	for (int i = 0; i < 6; ++i)
 	{
 		const ScreenPoint planet = project(FixedShipPosition(i));
-		const bool destination = i == m_TravelDestinationShip;
+		const bool destination = !PurificationComplete() && i == m_TravelDestinationShip;
 		m_Renderer->DrawEllipse(planet.x, planet.y, 8.0f, 8.0f,
 			destination ? 1.0f : 0.52f, destination ? 0.74f : 0.70f, 0.38f, 1.0f);
 	}
@@ -5862,6 +6203,12 @@ void Game::RenderGroundDirectionArrows()
 		m_Renderer->DrawQuad(tip, left, right, right, red, green, blue, 0.96f);
 	};
 
+	if (PurificationComplete())
+	{
+		const WorldPoint boarding = BoardingPosition();
+		drawArrow(&boarding, 120.0f, 0.22f, 0.92f, 1.0f);
+		return;
+	}
 	if (m_Mode == FirstLevel && (m_CurrentShip == 2 || m_CurrentShip >= 4))
 	{
 		const WorldPoint* target = CampaignGroundObjectiveTarget();

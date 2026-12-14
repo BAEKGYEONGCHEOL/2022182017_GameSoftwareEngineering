@@ -168,6 +168,7 @@ struct LevelSurvivor
 	bool erebusReinforcement = false;
 	float guardReplacementAt = 0.0f;
 	float guardReportAt = 0.0f;
+	int postwarLine = 0;
 
 	void FleeFrom(WorldPoint threat, float now)
 	{
@@ -318,7 +319,10 @@ class Game
 	int m_CampaignInfamyKills = 0;
 	int m_CampaignRecoveryKills = 0;
 	float m_CampaignHostilityWarningUntil = 0.0f;
-	bool NpcsHostileToPlayer() const { return m_CampaignInfamyKills >= CampaignHostilityThreshold; }
+	bool NpcsHostileToPlayer() const
+	{
+		return !PurificationComplete() && m_CampaignInfamyKills >= CampaignHostilityThreshold;
+	}
 	void ResetKillProgress();
 	void RecordFriendlyKill();
 	struct CampaignGroundProgress
@@ -616,6 +620,18 @@ class Game
 		std::vector<StoryDocument> documents;
 	};
 	GroundState m_GroundStates[6];
+	bool PurificationComplete() const
+	{
+		return m_CampaignGround[2].complete;
+	}
+	static void PurifyRegion(std::vector<Enemy>& enemies, std::vector<VoidPortal>& portals);
+	void PlacePortalRemains();
+	WorldPoint BoardingPosition() const;
+	int DepartureDestination() const;
+	void CompleteCampaign();
+	static void PrepareLiberatedRegion(int ship, std::vector<LevelSurvivor>& survivors,
+		std::vector<StoryDocument>& documents);
+	int NearbyPostwarSpeaker() const;
 	bool m_AsterionWitnessHeard = false;
 	bool m_AsterionRouteComplete = false;
 	struct ErebusReinforcementSite

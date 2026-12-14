@@ -78,7 +78,7 @@ std::wstring SurvivorDialogue(const LevelSurvivor& survivor)
 } // namespace
 void Game::UpdateFirstLevel(float deltaSeconds)
 {
-	if (m_CurrentShip == 1)
+	if (m_CurrentShip == 1 && !PurificationComplete())
 		UpdateErebusReinforcements(deltaSeconds);
 	UpdateGroundCharacters(deltaSeconds);
 }
