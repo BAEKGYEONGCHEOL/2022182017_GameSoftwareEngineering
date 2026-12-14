@@ -6008,21 +6008,21 @@ void Game::RenderInterface()
 				-90.0f, height * 0.5f - 67.0f, L"경고: 선체 충격 감지", 1.0f, 0.28f, 0.16f, 1.0f);
 	}
 
-	if (m_Mode == FirstLevel && m_LevelUpFlash > 0.0f)
+	if ((m_Mode == OnFoot || m_Mode == FirstLevel) && m_LevelUpFlash > 0.0f)
 	{
 		float pulse = 0.78f + std::sin(m_TotalTime * 8.0f) * 0.18f;
 		m_Renderer->DrawRect(0.0f, 75.0f, 460.0f, 118.0f, 0.025f, 0.08f, 0.075f, 0.94f);
 		m_Renderer->DrawString(-84.0f, 103.0f, L"레벨 상승", 0.30f, 1.0f, 0.72f, pulse);
 		m_Renderer->DrawString(-178.0f,
 			70.0f,
-			L"스탯 포인트 +3    [1] 화력  [2] 기동  [3] 생존",
+			L"스탯 포인트 +" + std::to_wstring(StatPointsPerLevel) + L"    [1] 화력  [2] 기동  [3] 생존",
 			0.78f,
 			0.92f,
 			0.86f,
 			1.0f);
 		m_Renderer->DrawString(-133.0f,
 			42.0f,
-			L"포인트를 모두 사용하면 첫 레벨이 완료됩니다.",
+			L"남은 스탯 포인트 " + std::to_wstring(m_StatPoints),
 			0.52f,
 			0.72f,
 			0.70f,

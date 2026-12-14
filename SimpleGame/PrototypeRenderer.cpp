@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <Windows.h>
 #include "PrototypeRenderer.h"
 
@@ -27,8 +30,6 @@ double TicksToMilliseconds(long long ticks)
 
 PrototypeRenderer::PrototypeRenderer(int width, int height)
 	: m_Initialized(false)
-	, m_Width(width)
-	, m_Height(height)
 	, m_Program(0)
 	, m_PostProgram(0)
 	, m_BloomProgram(0)
@@ -117,6 +118,7 @@ PrototypeRenderer::PrototypeRenderer(int width, int height)
 	glDisable(GL_DEPTH_TEST);
 	glGenQueries(2, m_GpuQueries);
 	InitializeFont();
+	Resize(width, height);
 	m_Initialized = true;
 }
 
@@ -219,11 +221,25 @@ void PrototypeRenderer::SetSceneMetrics(unsigned int visibleActors,
 
 void PrototypeRenderer::Resize(int width, int height)
 {
-	m_Width = width > 1 ? width : 1;
-	m_Height = height > 1 ? height : 1;
-	glViewport(0, 0, m_Width, m_Height);
-	DestroySceneTarget();
-	CreateSceneTarget();
+	if (width <= 0 || height <= 0)
+		return;
+	m_FramebufferHeight = height;
+	const int units = std::min(width / 16, height / 9);
+	m_OutputWidth = units > 0 ? units * 16 : width;
+	m_OutputHeight = units > 0 ? units * 9 : height;
+	m_OutputX = (width - m_OutputWidth) / 2;
+	m_OutputY = (height - m_OutputHeight) / 2;
+}
+
+bool PrototypeRenderer::MapFramebufferPoint(double x, double y, int& logicalX, int& logicalY) const
+{
+	const double localX = x - m_OutputX;
+	const double localY = y - (m_FramebufferHeight - m_OutputY - m_OutputHeight);
+	logicalX = static_cast<int>(std::max(0.0, std::min(
+		static_cast<double>(m_Width - 1), localX * m_Width / m_OutputWidth)));
+	logicalY = static_cast<int>(std::max(0.0, std::min(
+		static_cast<double>(m_Height - 1), localY * m_Height / m_OutputHeight)));
+	return localX >= 0.0 && localX < m_OutputWidth && localY >= 0.0 && localY < m_OutputHeight;
 }
 
 void PrototypeRenderer::BeginFrame(float r, float g, float b, float a)
@@ -302,7 +318,9 @@ void PrototypeRenderer::Present(float timeSeconds)
 	glDisableVertexAttribArray(bloomPosition);
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
-	glViewport(0, 0, m_Width, m_Height);
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT);
+	glViewport(m_OutputX, m_OutputY, m_OutputWidth, m_OutputHeight);
 	glUseProgram(m_PostProgram);
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_2D, m_SceneTexture);

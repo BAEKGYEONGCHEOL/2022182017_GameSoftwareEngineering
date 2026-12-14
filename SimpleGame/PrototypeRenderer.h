@@ -30,6 +30,7 @@ class PrototypeRenderer
 
 	bool IsInitialized() const;
 	void Resize(int width, int height);
+	bool MapFramebufferPoint(double x, double y, int& logicalX, int& logicalY) const;
 	int Width() const;
 	int Height() const;
 	unsigned int DrawCallCount() const;
@@ -112,8 +113,13 @@ class PrototypeRenderer
 	};
 
 	bool m_Initialized;
-	int m_Width;
-	int m_Height;
+	const int m_Width = 1120;
+	const int m_Height = 630;
+	int m_FramebufferHeight = 1;
+	int m_OutputX = 0;
+	int m_OutputY = 0;
+	int m_OutputWidth = 1;
+	int m_OutputHeight = 1;
 	GLuint m_Program;
 	GLuint m_PostProgram;
 	GLuint m_BloomProgram;

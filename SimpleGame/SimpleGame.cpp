@@ -80,10 +80,10 @@ void KeyCallback(GLFWwindow*, int key, int, int action, int)
 		g_Game->KeyUp(static_cast<unsigned char>(characterKey));
 }
 
-void CursorPositionCallback(GLFWwindow* window, double x, double y)
+bool UpdateCursorPosition(GLFWwindow* window, double x, double y)
 {
-	if (g_Game == NULL)
-		return;
+	if (g_Game == NULL || g_Renderer == NULL)
+		return false;
 
 	int windowWidth = 1;
 	int windowHeight = 1;
@@ -95,7 +95,18 @@ void CursorPositionCallback(GLFWwindow* window, double x, double y)
 		static_cast<double>(framebufferWidth) / static_cast<double>(windowWidth) : 1.0;
 	const double scaleY = windowHeight > 0 ?
 		static_cast<double>(framebufferHeight) / static_cast<double>(windowHeight) : 1.0;
-	g_Game->MouseMove(static_cast<int>(x * scaleX), static_cast<int>(y * scaleY));
+	if (framebufferWidth <= 0 || framebufferHeight <= 0)
+		return false;
+	int logicalX = 0;
+	int logicalY = 0;
+	const bool inside = g_Renderer->MapFramebufferPoint(x * scaleX, y * scaleY, logicalX, logicalY);
+	g_Game->MouseMove(logicalX, logicalY);
+	return inside;
+}
+
+void CursorPositionCallback(GLFWwindow* window, double x, double y)
+{
+	UpdateCursorPosition(window, x, y);
 }
 
 void MouseButtonCallback(GLFWwindow* window, int button, int action, int)
@@ -106,15 +117,22 @@ void MouseButtonCallback(GLFWwindow* window, int button, int action, int)
 	double x = 0.0;
 	double y = 0.0;
 	glfwGetCursorPos(window, &x, &y);
-	CursorPositionCallback(window, x, y);
+	if (!UpdateCursorPosition(window, x, y) && action == GLFW_PRESS)
+		return;
 	g_Game->MouseButton(GameMouseLeftButton,
 		action == GLFW_PRESS ? GameMouseButtonDown : GameMouseButtonUp);
 }
 
-void FramebufferSizeCallback(GLFWwindow*, int width, int height)
+void FramebufferSizeCallback(GLFWwindow* window, int width, int height)
 {
 	if (g_Game != NULL && width > 0 && height > 0)
+	{
 		g_Game->Resize(width, height);
+		double x = 0.0;
+		double y = 0.0;
+		glfwGetCursorPos(window, &x, &y);
+		UpdateCursorPosition(window, x, y);
+	}
 }
 
 void UpdateGame()
@@ -189,7 +207,7 @@ int main()
 	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_COMPAT_PROFILE);
 	glfwWindowHint(GLFW_DOUBLEBUFFER, GLFW_TRUE);
 	g_Window = glfwCreateWindow(
-		1100, 700, "노크티스 - 튜토리얼 프로토타입", NULL, NULL);
+		1920, 1080, "노크티스 - 튜토리얼 프로토타입", NULL, NULL);
 	if (g_Window == NULL)
 	{
 		std::cerr << "GLFW window creation failed.\n";
@@ -197,6 +215,7 @@ int main()
 		return 1;
 	}
 	glfwSetWindowPos(g_Window, 80, 50);
+	glfwSetWindowSizeLimits(g_Window, 640, 360, GLFW_DONT_CARE, GLFW_DONT_CARE);
 	glfwMakeContextCurrent(g_Window);
 	glfwSwapInterval(1);
 
@@ -234,7 +253,6 @@ int main()
 	}
 
 	g_Game = new Game(g_Renderer);
-	g_Game->Resize(framebufferWidth, framebufferHeight);
 	glfwSetKeyCallback(g_Window, KeyCallback);
 	glfwSetCursorPosCallback(g_Window, CursorPositionCallback);
 	glfwSetMouseButtonCallback(g_Window, MouseButtonCallback);
