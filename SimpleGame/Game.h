@@ -122,6 +122,7 @@ struct Projectile
 	int ownerId;
 	bool friendlyNpcShot = false;
 	bool targetsPlayerOnly = false;
+	bool isSpreadShot = false;
 };
 
 struct ExperienceOrb

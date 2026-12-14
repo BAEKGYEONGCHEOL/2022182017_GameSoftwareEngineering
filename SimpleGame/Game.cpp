@@ -2815,14 +2815,6 @@ void Game::HandleAttack()
 	}
 	aimScreenX /= aimScreenLength;
 	aimScreenY /= aimScreenLength;
-	WorldPoint worldDirection = {aimScreenX / TileWidth - aimScreenY / TileHeight,
-		-aimScreenX / TileWidth - aimScreenY / TileHeight};
-	float worldLength = Length(worldDirection.x, worldDirection.y);
-	if (worldLength > 0.0f)
-	{
-		worldDirection.x /= worldLength;
-		worldDirection.y /= worldLength;
-	}
 	float bulletSpeed = 11.0f + static_cast<float>(m_Agility - 1) * 0.8f;
 	int bulletDamage = 1 + (m_Firepower - 1) / 2;
 	++m_ShotsFired;
@@ -2830,16 +2822,31 @@ void Game::HandleAttack()
 	m_LastPlayerShotCharged = chargedBullet;
 	if (chargedBullet)
 		++bulletDamage;
-	m_Projectiles.push_back({m_Player,
-		m_Player,
-		{worldDirection.x * bulletSpeed, worldDirection.y * bulletSpeed},
-		1.4f,
-		0.0f,
-		14.0f,
-		bulletDamage,
-		chargedBullet,
-		ProjectileOwnerPlayer,
-		-1});
+	const int extraShots = m_PlayerLevel / 5;
+	for (int i = 0; i <= extraShots; ++i)
+	{
+		// Rotate in screen space so the isometric projection preserves the visible spread.
+		const int step = (i + 1) / 2;
+		const float angle = step * (i % 2 == 1 ? -10.0f : 10.0f) * Pi / 180.0f;
+		const float cosine = std::cos(angle);
+		const float sine = std::sin(angle);
+		const float x = (aimScreenX * cosine - aimScreenY * sine) / TileWidth;
+		const float y = (aimScreenX * sine + aimScreenY * cosine) / TileHeight;
+		const WorldPoint direction = {x - y, -x - y};
+		const float scale = bulletSpeed / Length(direction.x, direction.y);
+		Projectile shot = {m_Player,
+			m_Player,
+			{direction.x * scale, direction.y * scale},
+			1.4f,
+			0.0f,
+			14.0f,
+			bulletDamage,
+			chargedBullet,
+			ProjectileOwnerPlayer,
+			-1};
+		shot.isSpreadShot = i > 0;
+		m_Projectiles.push_back(shot);
+	}
 }
 
 void Game::ResetKillProgress()
@@ -3038,6 +3045,9 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					continue;
 				}
 
+				if (projectile.isSpreadShot && !survivor.confused && !NpcsHostileToPlayer())
+					continue;
+
 				const bool wasHostile = survivor.confused;
 				survivor.health -= projectile.damage;
 				if (!wasHostile && survivor.health <= 0.0f)
@@ -3056,7 +3066,8 @@ void Game::UpdateProjectiles(float deltaSeconds)
 					SetMessage(L"아군을 계속 사살하면 당신에 대한 인식이 변할 것입니다.", 2.2f);
 			}
 		}
-		if (m_Mode == OnFoot && projectile.ownerType == ProjectileOwnerPlayer && !remove)
+		if (m_Mode == OnFoot && projectile.ownerType == ProjectileOwnerPlayer && !remove &&
+			(!projectile.isSpreadShot || NpcsHostileToPlayer()))
 		{
 			for (size_t npcIndex = 0; npcIndex < m_NeutralNpcs.size() && !remove; ++npcIndex)
 			{
