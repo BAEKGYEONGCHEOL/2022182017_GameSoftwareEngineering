@@ -550,6 +550,9 @@ std::string ElitePoseMesh(const Enemy& enemy)
 {
 	if (enemy.kind == VoidKind::Queen)
 	{
+		if (enemy.emergePoseTime >= 0.0f)
+			return "VOID_Queen_Emerge_" + std::to_string(std::min(QueenEmergeFrameCount - 1,
+				static_cast<int>(enemy.emergePoseTime * QueenBurrowFrameRate)));
 		if (enemy.burrowPoseTime >= 0.0f)
 			return "VOID_Queen_Burrow_" + std::to_string(std::min(QueenBurrowFrameCount - 1,
 				static_cast<int>(enemy.burrowPoseTime * QueenBurrowFrameRate)));
@@ -621,25 +624,29 @@ float DistanceToSegment(
 	return Length(point.x - closestX, point.y - closestY);
 }
 
-bool HitsQueenBody(const Enemy& queen, WorldPoint start, WorldPoint end, float padding = 0.0f)
+float VoidBodyYaw(WorldPoint direction)
 {
-	const float yaw = QuantizeMeshFacing(std::atan2(queen.facingDirection.y,
-		queen.facingDirection.x) + ModelForwardAxisCorrection);
+	return QuantizeMeshFacing(std::atan2(direction.y, direction.x) + ModelForwardAxisCorrection);
+}
+
+bool HitsVoidBody(const Enemy& enemy, WorldPoint start, WorldPoint end, float padding = 0.0f)
+{
+	const float yaw = VoidBodyYaw(enemy.facingDirection);
 	const float cosine = std::cos(yaw);
 	const float sine = std::sin(yaw);
 	const auto local = [&](WorldPoint point) {
-		const float x = point.x - queen.position.x;
-		const float y = point.y - queen.position.y;
-		return WorldPoint{(x * cosine + y * sine) / (queen.bodyHalfWidth + padding),
-			(-x * sine + y * cosine) / (queen.bodyHalfHeight + padding)};
+		const float x = point.x - enemy.position.x;
+		const float y = point.y - enemy.position.y;
+		return WorldPoint{(x * cosine + y * sine) / (enemy.bodyHalfWidth + padding),
+			(-x * sine + y * cosine) / (enemy.bodyHalfHeight + padding)};
 	};
 	return DistanceToSegment({0.0f, 0.0f}, local(start), local(end)) <= 1.0f;
 }
 
 bool HitsEnemy(const Enemy& enemy, const Projectile& projectile)
 {
-	if (enemy.kind == VoidKind::Queen)
-		return HitsQueenBody(enemy, projectile.previousPosition, projectile.position);
+	if (enemy.bodyHalfWidth > 0.0f && enemy.bodyHalfHeight > 0.0f)
+		return HitsVoidBody(enemy, projectile.previousPosition, projectile.position);
 	return Length(projectile.position.x - enemy.position.x, projectile.position.y - enemy.position.y) < 0.55f;
 }
 
@@ -915,6 +922,8 @@ void Game::Reset()
 	m_LevelSurvivors.clear();
 	if (!m_ModelLibrary.IsLoaded() && m_ModelLibrary.Load())
 		PrecacheGameplayMeshes();
+	m_HeavyVoidFootprint = BuildMeshCollision(0.0f, 0.0f, "VOID_Shellbreaker",
+		EliteVoidMeshScale, 0.0f, 2.0f, 2.0f);
 	CacheNoctisBuildingCollisions();
 	m_ShipPosition = {0.0f, 0.0f};
 	m_PreviousShipPosition = m_ShipPosition;
@@ -1854,18 +1863,23 @@ void Game::VoidPortal::UpdateAll(Game& game, float deltaSeconds, bool advancedCo
 				continue;
 			hadCapacity = true;
 			const float angle = game.m_TotalTime + i * (2.0f * Pi / waveSize);
-			const float radius = waveSize > 3 ? 2.0f : 1.0f;
+			const float bodyRadius = kind == VoidKind::Heavy ?
+				std::max(game.m_HeavyVoidFootprint.halfWidth, game.m_HeavyVoidFootprint.halfHeight) : 0.36f;
+			const float radius = (waveSize > 3 ? 2.0f : 1.0f) +
+				(kind == VoidKind::Heavy ? bodyRadius : 0.0f);
 			const WorldPoint spawn = {portal.position.x + std::cos(angle) * radius,
 				portal.position.y + std::sin(angle) * radius};
 			const bool walkable = game.m_Mode == FirstLevel
-				? game.IsFirstLevelAreaWalkable(spawn.x, spawn.y, 0.36f)
-				: game.CanMoveTo(spawn.x, spawn.y, 0.36f);
+				? game.IsFirstLevelAreaWalkable(spawn.x, spawn.y, bodyRadius)
+				: game.CanMoveTo(spawn.x, spawn.y, bodyRadius);
+			const float spacing = std::max(0.85f, bodyRadius + 0.36f);
 			const auto nearby = [&](const auto& actor) {
 				return actor.health > 0 && Length(spawn.x - actor.position.x,
-					spawn.y - actor.position.y) < 0.85f;
+					spawn.y - actor.position.y) < spacing;
 			};
 			const auto& survivors = game.m_Mode == FirstLevel ? game.m_LevelSurvivors : game.m_TutorialSurvivors;
-			if (walkable && Length(spawn.x - game.m_Player.x, spawn.y - game.m_Player.y) >= 0.85f &&
+			if (walkable && !game.IsBlockedByLargeVoid(spawn.x, spawn.y, bodyRadius) &&
+				Length(spawn.x - game.m_Player.x, spawn.y - game.m_Player.y) >= spacing &&
 				!std::any_of(game.m_Enemies.begin(), game.m_Enemies.end(), nearby) &&
 				!std::any_of(survivors.begin(), survivors.end(), nearby) &&
 				(game.m_Mode == FirstLevel || !std::any_of(game.m_NeutralNpcs.begin(), game.m_NeutralNpcs.end(), nearby)))
@@ -1875,6 +1889,11 @@ void Game::VoidPortal::UpdateAll(Game& game, float deltaSeconds, bool advancedCo
 				game.m_Enemies.push_back({spawn, health, true,
 					0.0f, spawn, angle});
 				game.m_Enemies.back().kind = kind;
+				if (kind == VoidKind::Heavy)
+				{
+					game.m_Enemies.back().bodyHalfWidth = game.m_HeavyVoidFootprint.halfWidth;
+					game.m_Enemies.back().bodyHalfHeight = game.m_HeavyVoidFootprint.halfHeight;
+				}
 				if (portal.defenseEntrance >= 0)
 					game.m_Enemies.back().raidRemaining = 180.0f;
 				game.m_Enemies.back().sourcePortal = static_cast<int>(index);
@@ -2134,6 +2153,7 @@ void Game::UpdatePurificationWave(float dt)
 	{
 		progress.waveRadius = 0.0f;
 		progress.queenAnnouncementUntil = 0.0f;
+		progress.queenBroodPods.clear();
 		m_Projectiles.clear();
 		m_NextVoidPortal = 0;
 		for (auto& enemy : m_Enemies)
@@ -2155,7 +2175,7 @@ void Game::UpdatePurificationWave(float dt)
 	{
 		if (enemy.health > 0 && reached(enemy.position))
 		{
-			if (enemy.active || enemy.burrowPoseTime >= 0.0f)
+			if (enemy.active || enemy.burrowPoseTime >= 0.0f || enemy.emergePoseTime >= 0.0f)
 				enemy.purifiedAt = m_TotalTime;
 			enemy.health = 0;
 			enemy.active = false;
@@ -2264,14 +2284,15 @@ void Game::DrawDefenseDeviceMesh(const char* mesh, float x, float y, float scale
 	m_ModelLibrary.DrawMesh(m_Renderer, mesh, x, y, scale);
 }
 
-bool Game::IsBlockedByQueen(float x, float y, float radius) const
+bool Game::IsBlockedByLargeVoid(float x, float y, float radius) const
 {
-	if (m_Mode != FirstLevel || m_CurrentShip != 2)
-		return false;
 	const WorldPoint point = {x, y};
 	return std::any_of(m_Enemies.begin(), m_Enemies.end(), [&](const Enemy& enemy) {
-		return enemy.kind == VoidKind::Queen && enemy.active && enemy.health > 0 &&
-			HitsQueenBody(enemy, point, point, radius);
+		if (!enemy.active || enemy.health <= 0 || enemy.bodyHalfWidth <= 0.0f || enemy.bodyHalfHeight <= 0.0f)
+			return false;
+		const float reach = std::max(enemy.bodyHalfWidth, enemy.bodyHalfHeight) + radius;
+		return std::fabs(x - enemy.position.x) <= reach && std::fabs(y - enemy.position.y) <= reach &&
+			HitsVoidBody(enemy, point, point, radius);
 	});
 }
 
@@ -2313,7 +2334,9 @@ void Game::DrawWorldHealthBars()
 	for (const Enemy& enemy : m_Enemies)
 		if (enemy.kind != VoidKind::Queen || (enemy.active && enemy.health > 0))
 		draw(enemy.position, enemy.kind == VoidKind::Queen ?
-			8.0f + QueenVoidMeshScale * m_ModelLibrary.GetGroundedMeshHeight("VOID_Queen_Walk_0", 1.0f) : 43.0f,
+			8.0f + QueenVoidMeshScale * m_ModelLibrary.GetGroundedMeshHeight("VOID_Queen_Walk_0", 1.0f) :
+			enemy.kind == VoidKind::Heavy ?
+				8.0f + EliteVoidMeshScale * m_ModelLibrary.GetGroundedMeshHeight("VOID_Shellbreaker", 1.0f) : 43.0f,
 			static_cast<float>(enemy.health), enemy.kind == VoidKind::Queen ? enemy.QueenMaxHealth() :
 			enemy.kind == VoidKind::Heavy ? HeavyVoidMaxHealth :
 			enemy.kind == VoidKind::Ranged ? RangedVoidMaxHealth : m_Mode == FirstLevel ? 3.0f : 2.0f,
@@ -2352,7 +2375,7 @@ public:
 			const float step = (4.2f + agility * 0.22f) *
 				(game.m_DodgeTimer > 0.0f ? 2.25f : 1.0f) * dt;
 			auto canStep = [&](float px, float py) {
-				if (game.IsBlockedByQueen(px, py, 0.28f))
+				if (game.IsBlockedByLargeVoid(px, py, 0.28f))
 					return false;
 				return game.m_Mode == FirstLevel ? game.IsFirstLevelAreaWalkable(px, py, 0.28f)
 					: game.CanMoveTo(px, py);
@@ -2480,7 +2503,7 @@ public:
 				if (game.m_TotalTime - enemy.purifiedAt >= PurificationDeathSeconds)
 					continue;
 			}
-			else if ((!enemy.active && enemy.health > 0 && enemy.burrowPoseTime < 0.0f) ||
+			else if ((!enemy.active && enemy.health > 0 && enemy.burrowPoseTime < 0.0f && enemy.emergePoseTime < 0.0f) ||
 				(game.m_Mode == FirstLevel && enemy.health <= 0 &&
 					enemy.healthBarUntil <= game.m_TotalTime))
 				continue;
@@ -2696,8 +2719,16 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 				std::max(0.0f, std::fabs(dy) - footprint.halfHeight));
 		}
 		const bool ranged = queen || enemy.kind == VoidKind::Ranged;
-		const float attackRange = hasCombatTarget && ranged ? (queen ? queenAttackRange : 8.0f) :
-			enemy.kind == VoidKind::Heavy ? 1.0f : 0.65f;
+		float attackRange = hasCombatTarget && ranged ? (queen ? queenAttackRange : 8.0f) : 0.65f;
+		if (enemy.kind == VoidKind::Heavy && enemy.bodyHalfWidth > 0.0f &&
+			enemy.bodyHalfHeight > 0.0f && distance > 0.001f)
+		{
+			const float yaw = VoidBodyYaw({dx, dy});
+			const float localX = (dx * std::cos(yaw) + dy * std::sin(yaw)) / distance;
+			const float localY = (-dx * std::sin(yaw) + dy * std::cos(yaw)) / distance;
+			const float edgeDistance = 1.0f / Length(localX / enemy.bodyHalfWidth, localY / enemy.bodyHalfHeight);
+			attackRange = edgeDistance + 1.0f;
+		}
 		bool eliteStrike = false;
 		if (enemy.kind != VoidKind::Quadruped)
 		{
@@ -2748,7 +2779,7 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 		}
 		if (attackDistance > attackRange)
 		{
-			const float bodyRadius = queen ? std::max(enemy.bodyHalfWidth, enemy.bodyHalfHeight) : 0.36f;
+			const float bodyRadius = std::max(0.36f, std::max(enemy.bodyHalfWidth, enemy.bodyHalfHeight));
 			enemy.facingDirection = {dx / distance, dy / distance};
 			enemy.moving = true;
 			float nextX = enemy.position.x + dx / distance * movementSpeed * deltaSeconds;
@@ -2756,11 +2787,11 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 			const WorldPoint previous = enemy.position;
 			if ((game.m_Mode == FirstLevel &&
 					game.IsFirstLevelAreaWalkable(nextX, enemy.position.y, bodyRadius)) ||
-				(game.m_Mode != FirstLevel && game.CanMoveTo(nextX, enemy.position.y, 0.36f)))
+				(game.m_Mode != FirstLevel && game.CanMoveTo(nextX, enemy.position.y, bodyRadius)))
 				enemy.position.x = nextX;
 			if ((game.m_Mode == FirstLevel &&
 					game.IsFirstLevelAreaWalkable(enemy.position.x, nextY, bodyRadius)) ||
-				(game.m_Mode != FirstLevel && game.CanMoveTo(enemy.position.x, nextY, 0.36f)))
+				(game.m_Mode != FirstLevel && game.CanMoveTo(enemy.position.x, nextY, bodyRadius)))
 				enemy.position.y = nextY;
 			if (enemy.position.x == previous.x && enemy.position.y == previous.y)
 			{
@@ -2770,7 +2801,7 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 					const WorldPoint detour = {previous.x - dy / distance * step * side,
 						previous.y + dx / distance * step * side};
 					if (game.m_Mode == FirstLevel ? game.IsFirstLevelAreaWalkable(detour.x, detour.y, bodyRadius)
-											 : game.CanMoveTo(detour.x, detour.y, 0.36f))
+											 : game.CanMoveTo(detour.x, detour.y, bodyRadius))
 					{
 						enemy.position = detour;
 						enemy.facingDirection = {-dy / distance * side, dx / distance * side};
@@ -2999,7 +3030,7 @@ void Game::HumanCharacter::Update(Game& game, float deltaSeconds)
 						if (nextDistance < 0.72f && nextDistance <= currentDistance)
 							return false;
 					}
-					if (game.IsBlockedByQueen(x, y, 0.28f))
+					if (game.IsBlockedByLargeVoid(x, y, 0.28f))
 						return false;
 					return game.m_Mode == FirstLevel ? game.IsFirstLevelAreaWalkable(x, y, 0.28f)
 												: game.CanMoveTo(x, y, 0.28f);
@@ -6336,7 +6367,9 @@ void Game::RenderGameplayMinimap()
 			continue;
 
 		const ScreenPoint marker = project(enemy.position.x, enemy.position.y);
-		const float width = 13.0f + 1.5f * std::sin(2.0f * Pi * m_TotalTime / 1.2f);
+		const float width = 17.0f + 1.5f * std::sin(2.0f * Pi * m_TotalTime / 1.2f);
+		m_Renderer->DrawEllipse(marker.x, marker.y, width * 1.25f, width * 1.25f,
+			1.0f, 0.015f, 0.035f, 0.24f);
 		// Mirror two halves, leaving the eye triangles open to the terrain underneath.
 		for (int side = -1; side <= 1; side += 2)
 		{
@@ -6356,7 +6389,7 @@ void Game::RenderGameplayMinimap()
 			const auto fill = [&](ScreenPoint a, ScreenPoint b, ScreenPoint c)
 			{
 				m_Renderer->DrawTriangle(a, side > 0 ? c : b, side > 0 ? b : c,
-					1.0f, 0.045f, 0.075f, 1.0f);
+					1.0f, 0.012f, 0.035f, 1.0f);
 			};
 			fill(crest, notch, innerEye);
 			fill(notch, outerEye, innerEye);

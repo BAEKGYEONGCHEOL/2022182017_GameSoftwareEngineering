@@ -16,7 +16,7 @@ namespace
 {
 constexpr WorldPoint Control = {0.0f, 0.0f};
 constexpr WorldPoint PortalEdgeDirections[] = {{0,-1}, {-1,0}, {1,0}, {0,1}};
-constexpr float PurificationTime = 600.0f;
+constexpr float PurificationTime = 720.0f;
 constexpr float QueenBurrowRecoverySeconds = 60.0f;
 constexpr float PurifierPortalInterval = 120.0f;
 constexpr int PurifierPopulationIncreasePercent = 40;
@@ -24,7 +24,15 @@ static_assert(PurificationTime > 0.0f && PurifierPortalInterval > 0.0f,
 	"Purifier defense and portal interval must be positive.");
 constexpr int PurifierClustersPerWave = 4;
 constexpr float PurifierPortalExclusion = 23.0f;
-constexpr WorldPoint Entrances[] = {{-40.0f, 0.0f}, {0.0f, -40.0f}, {40.0f, 0.0f}, {0.0f, 40.0f}};
+constexpr float QueenBroodPodCooldown = 7.0f;
+constexpr int BroodPodsPerCast = 4;
+constexpr int BroodQuadrupeds = 8;
+constexpr int BroodRanged = 4;
+constexpr int BroodHeavy = 1;
+constexpr int BroodlingsPerPod = BroodQuadrupeds + BroodRanged + BroodHeavy;
+constexpr float BroodPodFallSeconds = 1.5f;
+constexpr float BroodPodOpenedSeconds = 5.0f;
+constexpr float FullTurn = 6.2831853f;
 }
 
 void Game::GeneratePurifierDefense()
@@ -117,6 +125,119 @@ bool Game::IsNearPurifier() const
 		std::max(0.0f, std::fabs(m_Player.y - footprint.y) - footprint.halfHeight)) <= 2.5f;
 }
 
+void Game::LaunchQueenBroodPods(WorldPoint queenPosition)
+{
+	auto& progress = m_CampaignGround[2];
+	auto& pods = progress.queenBroodPods;
+	std::mt19937 random(m_LevelSeed ^ (0xB200Du + progress.broodPodCasts++));
+	std::uniform_real_distribution<float> angle(0.0f, FullTurn);
+	std::uniform_real_distribution<float> radius(5.0f, 17.0f);
+	std::uniform_real_distribution<float> drift(4.0f, 7.5f);
+	std::uniform_real_distribution<float> height(340.0f, 420.0f);
+	for (int podIndex = 0; podIndex < BroodPodsPerCast; ++podIndex)
+		for (int attempt = 0; attempt < 256; ++attempt)
+		{
+			const float heading = angle(random);
+			const float distance = radius(random);
+			const WorldPoint landing = {queenPosition.x + std::cos(heading) * distance,
+				queenPosition.y + std::sin(heading) * distance};
+			if (!IsFirstLevelAreaWalkable(landing.x, landing.y, 1.5f) ||
+				std::any_of(m_VoidPortals.begin(), m_VoidPortals.end(), [&](const VoidPortal& portal) {
+					return std::hypot(landing.x - portal.position.x, landing.y - portal.position.y) < 3.5f;
+				}) ||
+				std::any_of(pods.begin(), pods.end(), [&](const auto& pod) {
+					return std::hypot(landing.x - pod.landing.x, landing.y - pod.landing.y) < 3.0f;
+				}))
+				continue;
+			const float approachAngle = angle(random);
+			const float approachDistance = drift(random);
+			WorldPoint approach = {std::cos(approachAngle) * approachDistance,
+				std::sin(approachAngle) * approachDistance};
+			if (std::fabs(approach.x - approach.y) < 1.75f)
+				approach.y = -approach.y;
+			pods.push_back({landing, approach, height(random)});
+			break;
+		}
+}
+
+void Game::UpdateQueenBroodPods(float dt)
+{
+	auto& pods = m_CampaignGround[2].queenBroodPods;
+	for (auto& pod : pods)
+	{
+		pod.age += dt;
+		if (pod.age < BroodPodFallSeconds || pod.hatchlings == BroodlingsPerPod)
+			continue;
+		// Live brood counts toward later portal waves after bypassing the portal limit at impact.
+		for (int ring = 1; ring <= 10 && pod.hatchlings < BroodlingsPerPod; ++ring)
+			for (int slot = 0; slot < 16 && pod.hatchlings < BroodlingsPerPod; ++slot)
+			{
+				const float angle = FullTurn * (slot + (ring % 2) * 0.5f) / 16.0f;
+				const float radius = 1.6f + ring;
+				const WorldPoint point = {pod.landing.x + std::cos(angle) * radius,
+					pod.landing.y + std::sin(angle) * radius};
+				const int index = pod.hatchlings;
+				const VoidKind kind = index < BroodQuadrupeds ? VoidKind::Quadruped :
+					index < BroodQuadrupeds + BroodRanged ? VoidKind::Ranged : VoidKind::Heavy;
+				const float bodyRadius = kind == VoidKind::Heavy ?
+					std::max(m_HeavyVoidFootprint.halfWidth, m_HeavyVoidFootprint.halfHeight) : 0.4f;
+				const float spacing = std::max(1.1f, bodyRadius + 0.4f);
+				const auto crowded = [&](const auto& actor) {
+					return actor.health > 0 && std::hypot(point.x - actor.position.x, point.y - actor.position.y) < spacing;
+				};
+				if (!IsFirstLevelAreaWalkable(point.x, point.y, bodyRadius) ||
+					IsBlockedByLargeVoid(point.x, point.y, bodyRadius) ||
+					std::hypot(point.x - m_Player.x, point.y - m_Player.y) < spacing ||
+					std::any_of(m_LevelSurvivors.begin(), m_LevelSurvivors.end(), crowded) ||
+					std::any_of(m_Enemies.begin(), m_Enemies.end(), [&](const Enemy& enemy) {
+						return enemy.active && crowded(enemy);
+					}))
+					continue;
+				const int health = kind == VoidKind::Quadruped ? 3 :
+					kind == VoidKind::Ranged ? RangedVoidMaxHealth : HeavyVoidMaxHealth;
+				Enemy brood{point, health, true, 0.0f, point, angle, {std::cos(angle), std::sin(angle)}, false};
+				brood.kind = kind;
+				if (kind == VoidKind::Heavy)
+				{
+					brood.bodyHalfWidth = m_HeavyVoidFootprint.halfWidth;
+					brood.bodyHalfHeight = m_HeavyVoidFootprint.halfHeight;
+				}
+				brood.raidRemaining = 180.0f;
+				m_Enemies.push_back(brood);
+				++pod.hatchlings;
+			}
+	}
+	pods.erase(std::remove_if(pods.begin(), pods.end(), [](const auto& pod) {
+		return pod.age >= BroodPodFallSeconds + BroodPodOpenedSeconds;
+	}), pods.end());
+}
+
+void Game::DrawQueenBroodPods()
+{
+	for (const auto& pod : m_CampaignGround[2].queenBroodPods)
+	{
+		const float t = std::min(1.0f, pod.age / BroodPodFallSeconds);
+		const bool airborne = t < 1.0f;
+		const float height = pod.initialHeight * (1.0f - t * t);
+		const WorldPoint ground = {pod.landing.x + pod.approach.x * (1.0f - t),
+			pod.landing.y + pod.approach.y * (1.0f - t)};
+		if (airborne)
+		{
+			CreateSceneActor("BroodPodShadow", ground.x, ground.y, 0.0f, 1, ground.x + ground.y,
+				[this, t](const ActorTransform& transform) {
+					const auto floor = WorldToScreen(transform.x, transform.y);
+					m_Renderer->DrawSoftShadow(floor.x, floor.y, 36.0f, 13.0f, 0.25f + 0.55f * t);
+				});
+		}
+		CreateSceneActor("QueenBroodPod", ground.x, ground.y, height, airborne ? 2 : 1, ground.x + ground.y,
+			[this, airborne](const ActorTransform& transform) {
+				const auto screen = WorldToScreen(transform.x, transform.y, transform.height);
+				m_ModelLibrary.DrawMesh(m_Renderer, airborne ? "VOID_BroodPod_Sealed" : "VOID_BroodPod_Opened",
+					screen.x, screen.y, 19.0f);
+			});
+	}
+}
+
 void Game::UpdatePurifierDefense(float dt)
 {
 	auto& progress = m_CampaignGround[2];
@@ -137,6 +258,7 @@ void Game::UpdatePurifierDefense(float dt)
 	if (progress.purifierHealth <= 0.0f)
 	{
 		progress.failed = true;
+		progress.queenBroodPods.clear();
 		progress.failedRestartAt = m_TotalTime + 4.0f;
 		for (auto& npc : m_LevelSurvivors)
 			npc.health = 0.0f;
@@ -225,10 +347,20 @@ void Game::UpdatePurifierDefense(float dt)
 		}
 	}
 
+	UpdateQueenBroodPods(dt);
 	auto queen = std::find_if(m_Enemies.begin(), m_Enemies.end(),
 		[](const Enemy& enemy) { return enemy.kind == VoidKind::Queen; });
 	if (queen != m_Enemies.end())
 	{
+		if (queen->emergePoseTime >= 0.0f)
+		{
+			queen->emergePoseTime += dt;
+			if (queen->emergePoseTime < QueenEmergeDuration)
+				return;
+			queen->emergePoseTime = -1.0f;
+			queen->active = true;
+			progress.nextBroodPodCast = progress.elapsed;
+		}
 		if (queen->burrowPoseTime >= 0.0f)
 		{
 			queen->burrowPoseTime += dt;
@@ -239,7 +371,16 @@ void Game::UpdatePurifierDefense(float dt)
 			}
 			return;
 		}
-		if (queen->active || progress.queenReturn <= 0.0f)
+		if (queen->active)
+		{
+			if (progress.elapsed >= progress.nextBroodPodCast)
+			{
+				LaunchQueenBroodPods(queen->position);
+				progress.nextBroodPodCast = progress.elapsed + QueenBroodPodCooldown;
+			}
+			return;
+		}
+		if (progress.queenReturn <= 0.0f)
 			return;
 	}
 	if (progress.elapsed < std::max(16.0f, progress.queenReturn))
@@ -249,30 +390,48 @@ void Game::UpdatePurifierDefense(float dt)
 	const auto body = BuildMeshCollision(0.0f, 0.0f, "VOID_Queen_Walk_0",
 		QueenVoidMeshScale, 0.0f, 2.0f, 3.0f);
 	const float bodyRadius = std::max(body.halfWidth, body.halfHeight);
-	const int first = std::uniform_int_distribution<int>(0, 3)(random);
-	const WorldPoint* spawn = nullptr;
-	for (int offset = 0; offset < 4; ++offset)
+	const int entranceCount = static_cast<int>(std::end(PortalEdgeDirections) - std::begin(PortalEdgeDirections));
+	const int first = std::uniform_int_distribution<int>(0, entranceCount - 1)(random);
+	const float edge = m_FirstLevelSize * 0.5f - bodyRadius - 2.0f;
+	WorldPoint point{};
+	WorldPoint facing{};
+	int entrance = -1;
+	for (int offset = 0; offset <= entranceCount && entrance < 0; ++offset)
 	{
-		const auto& candidate = Entrances[(first + offset) % 4];
-		if (IsFirstLevelAreaWalkable(candidate.x, candidate.y, bodyRadius) &&
-			std::hypot(candidate.x - m_Player.x, candidate.y - m_Player.y) > bodyRadius + 1.0f)
+		const int index = offset == entranceCount ? progress.queenEntrance : (first + offset) % entranceCount;
+		if (index < 0 || (offset < entranceCount && index == progress.queenEntrance))
+			continue;
+		const WorldPoint outward = PortalEdgeDirections[index];
+		for (float side : {0.0f, -4.0f, 4.0f, -8.0f, 8.0f, -12.0f, 12.0f})
 		{
-			spawn = &candidate;
+			const WorldPoint candidate = {outward.x * edge - outward.y * side,
+				outward.y * edge + outward.x * side};
+			if (!IsFirstLevelAreaWalkable(candidate.x, candidate.y, bodyRadius) ||
+				std::hypot(candidate.x - m_Player.x, candidate.y - m_Player.y) <= bodyRadius + 1.0f ||
+				std::any_of(m_VoidPortals.begin(), m_VoidPortals.end(), [&](const VoidPortal& portal) {
+					return std::hypot(candidate.x - portal.position.x, candidate.y - portal.position.y) <
+						bodyRadius + 2.0f;
+				}))
+				continue;
+			point = candidate;
+			facing = {-outward.x, -outward.y};
+			entrance = index;
 			break;
 		}
 	}
-	if (!spawn)
+	if (entrance < 0)
 	{
 		progress.queenReturn = progress.elapsed + 1.0f;
 		return;
 	}
-	const WorldPoint point = *spawn;
-	Enemy boss{point, QueenBaseHealth, true, 0.0f, point, 0.0f, {0.0f, -1.0f}, false};
+	progress.queenEntrance = entrance;
+	Enemy boss{point, QueenBaseHealth, false, 0.0f, point, 0.0f, facing, false};
 	boss.queenRevivals = progress.queenEmergences++;
 	boss.health = boss.QueenMaxHealth();
 	boss.kind = VoidKind::Queen;
 	boss.bodyHalfWidth = body.halfWidth;
 	boss.bodyHalfHeight = body.halfHeight;
+	boss.emergePoseTime = 0.0f;
 	if (queen == m_Enemies.end())
 		m_Enemies.push_back(boss);
 	else

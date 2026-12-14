@@ -79,11 +79,14 @@ constexpr float QueenVoidMeshScale = 28.0f;
 constexpr int QueenBurrowFrameCount = 14;
 constexpr float QueenBurrowFrameRate = 15.0f;
 constexpr float QueenBurrowDuration = QueenBurrowFrameCount / QueenBurrowFrameRate;
+constexpr int QueenEmergeFrameCount = 17;
+constexpr float QueenEmergeDuration = QueenEmergeFrameCount / QueenBurrowFrameRate;
 
 constexpr int RangedVoidStatMultiplier = 2;
 constexpr int HeavyVoidStatMultiplier = 3;
 constexpr int RangedVoidMaxHealth = 5 * RangedVoidStatMultiplier;
 constexpr int HeavyVoidMaxHealth = 30 * HeavyVoidStatMultiplier;
+constexpr float EliteVoidMeshScale = 19.0f;
 
 struct Enemy
 {
@@ -112,6 +115,7 @@ struct Enemy
 		return QueenBaseHealth + 50 * queenRevivals;
 	}
 	float purifiedAt = -1.0f;
+	float emergePoseTime = -1.0f;
 };
 
 struct Projectile
@@ -304,11 +308,14 @@ class Game
 	void SpawnPurifierPortalClusters(int wave);
 	void GeneratePurifierDefense();
 	void UpdatePurifierDefense(float dt);
+	void LaunchQueenBroodPods(WorldPoint queenPosition);
+	void UpdateQueenBroodPods(float dt);
+	void DrawQueenBroodPods();
 	void UpdatePurificationWave(float dt);
 	void DrawPurificationWave();
 	std::wstring PurifierDefenseObjective() const;
 	bool IsNearPurifier() const;
-	bool IsBlockedByQueen(float x, float y, float radius) const;
+	bool IsBlockedByLargeVoid(float x, float y, float radius) const;
 	void CaptureDefenseEntry();
 	void RestartHelios(const wchar_t* reason);
 	WorldPoint HeliosGuardFacing(size_t survivorIndex) const;
@@ -350,6 +357,18 @@ class Game
 		float heliosDeviceHitFlashUntil = 0.0f;
 		float queenReturn = 0.0f;
 		int queenEmergences = 0;
+		int queenEntrance = -1;
+		float nextBroodPodCast = 0.0f;
+		unsigned int broodPodCasts = 0;
+		struct BroodPod
+		{
+			WorldPoint landing;
+			WorldPoint approach;
+			float initialHeight;
+			float age = 0.0f;
+			int hatchlings = 0;
+		};
+		std::vector<BroodPod> queenBroodPods;
 		float queenAnnouncementUntil = 0.0f;
 		float failedRestartAt = 0.0f;
 	};
@@ -541,6 +560,7 @@ class Game
 		bool perKind = false;
 	};
 	VoidPopulationLimits m_LevelVoidPopulationLimits;
+	Obstacle m_HeavyVoidFootprint{};
 	std::vector<InteriorPropPlacement> m_LevelInteriorProps;
 	std::vector<Enemy> m_Enemies;
 	struct VoidPortal

@@ -25,6 +25,8 @@ In the game renderer, camera-facing building and tree triangles have negative si
 - `DarkSciFi_ModularAssetPack.blend`: complete source and showcase scene.
 - `Libraries/Humanoid_Modular.blend`: human rig, body parts, clothing, equipment, rifle and actions.
 - `Libraries/Void_Quadruped.blend`: quadruped rig, modular parts, actions.
+- `Libraries/Void_Queen.blend`: queen rig with walk, volley, burrow and emergence actions.
+- `Libraries/Void_BroodPod.blend`: sealed airborne pod and opened ground pod. The finale exporter bakes both meshes and the queen's emergence poses into `SimpleGame/Data/FinaleMeshes.txt`.
 - `Libraries/Ship_ModularKit.blend`: walls, controls, medical devices, floor tiles/materials.
 - `Libraries/Space_Asteroids.blend`: four low-poly asteroids and drift-spin actions.
 - `Libraries/Projectile_Meshes.blend`: ballistic, armor-piercing, plasma projectiles and spent casing.

@@ -192,11 +192,7 @@ def main():
         ik.keyframe_insert('influence', frame=33)
     attack.pose_markers.new('QuillCharge').frame = 8
     attack.pose_markers.new('ProjectileRelease').frame = 13
-    burrow_frames = {}
-    for frame, drop, pitch, fold in (
-        (1, 0, 0, 0), (7, -.45, 12, .30), (13, -1.2, 23, .75),
-        (20, -4.2, 15, 1), (28, -15, 0, 1),
-    ):
+    def ground_transition_pose(drop, pitch, fold):
         pose = {'body': {'loc': (0, drop, 0), 'rot': (pitch, 0, 0)},
                 'crown': {'rot': (pitch*.6, 0, 0)}}
         for side, sign in (('L', 1), ('R', -1)):
@@ -205,13 +201,39 @@ def main():
         for name, *_ in legs:
             pose[name] = {'rot': (26*fold, 0, 0)}
             pose[name+'_shin'] = {'rot': (43*fold, 0, 0)}
-        burrow_frames[frame] = pose
+        return pose
+
+    burrow_frames = {
+        frame: ground_transition_pose(drop, pitch, fold)
+        for frame, drop, pitch, fold in (
+            (1, 0, 0, 0), (7, -.45, 12, .30), (13, -1.2, 23, .75),
+            (20, -4.2, 15, 1), (28, -15, 0, 1))
+    }
     burrow = kit.action(rig, 'VOID_Queen_Burrow', burrow_frames)
     burrow.pose_markers.new('FullyBurrowed').frame = 28
     rig.animation_data.action = burrow
     for name, *_ in legs:
         ik = rig.pose.bones[name+'_shin'].constraints['Walk foot placement']
         for frame, influence in ((1, 1), (7, 1), (13, 0), (28, 0)):
+            ik.influence = influence
+            ik.keyframe_insert('influence', frame=frame)
+    emerge = kit.action(rig, 'VOID_Queen_Emerge', {
+        1: burrow_frames[28],
+        6: ground_transition_pose(-10, -8, 1),
+        12: ground_transition_pose(-3.5, -18, .85),
+        17: ground_transition_pose(.52, -12, .22),
+        23: ground_transition_pose(-.46, 8, .16),
+        33: ground_transition_pose(0, 0, 0),
+    })
+    emerge.pose_markers.new('SurfaceBreach').frame = 12
+    emerge.pose_markers.new('FeetPlanted').frame = 23
+    rig.animation_data.action = emerge
+    for name, *_ in legs:
+        target = rig.pose.bones[name+'_target']
+        target.location = (0, 0, 0)
+        target.keyframe_insert('location', frame=1)
+        ik = rig.pose.bones[name+'_shin'].constraints['Walk foot placement']
+        for frame, influence in ((1, 0), (17, 0), (23, 1), (33, 1)):
             ik.influence = influence
             ik.keyframe_insert('influence', frame=frame)
     rig['projectile_asset'] = 'VOID_Quillcaster_VenomQuill'
@@ -238,6 +260,10 @@ def main():
     rig.animation_data.action = attack
     scene.frame_set(8)
     scene.render.filepath = str(root/'Previews'/'Void_Queen_QuillCharge.png')
+    bpy.ops.render.render(write_still=True)
+    rig.animation_data.action = emerge
+    scene.frame_set(17)
+    scene.render.filepath = str(root/'Previews'/'Void_Queen_Emerge.png')
     bpy.ops.render.render(write_still=True)
 
 

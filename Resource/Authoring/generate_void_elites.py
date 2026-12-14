@@ -147,6 +147,7 @@ def main():
     build_venom_quill()
     ranged.location.x = -2.8
     heavy.location.x = 2.8
+    heavy.scale = (2.0, 2.0, 2.0)
     scene = bpy.context.scene
     scene.frame_start, scene.frame_end = 1, 37
     scene.render.fps = 30

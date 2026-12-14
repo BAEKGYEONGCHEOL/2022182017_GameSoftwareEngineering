@@ -27,6 +27,10 @@ for name, walk_end, attack, strike in (
                 matrix = inverse @ evaluated.matrix_world
                 for triangle in mesh.loop_triangles:
                     points = [matrix @ mesh.vertices[i].co for i in triangle.vertices]
+                    # Strip the showcase placement but keep the authored creature size.
+                    for point in points:
+                        for axis in range(3):
+                            point[axis] *= rig.scale[axis]
                     color = mesh.materials[triangle.material_index].diffuse_color[:3]
                     xyz = " ".join(f"{value:.5f}" for point in points for value in point)
                     rgb = " ".join(f"{value:.4f}" for value in color)

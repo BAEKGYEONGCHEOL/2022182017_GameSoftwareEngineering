@@ -1,4 +1,4 @@
-"""Bake the authored Queen poses and Purifier mesh for the campaign."""
+"""Bake the authored Queen poses, brood pods and Purifier mesh for the campaign."""
 from pathlib import Path
 import bpy
 
@@ -44,13 +44,21 @@ for label, action_name, frames in (
     ("Walk", "VOID_Queen_Walk_Loop", range(1, 33, 2)),
     ("Attack", "VOID_Queen_QuillVolley", range(1, 34, 2)),
     ("Burrow", "VOID_Queen_Burrow", range(1, 29, 2)),
+    ("Emerge", "VOID_Queen_Emerge", range(1, 34, 2)),
 ):
     action = bpy.data.actions[action_name]
     rig.animation_data.action = action
     rig.animation_data.action_slot = action.slots[0]
     for index, frame in enumerate(frames):
         scene.frame_set(frame)
-        emit(f"VOID_Queen_{label}_{index}", parts, rig.matrix_world.inverted(), label == "Burrow")
+        emit(f"VOID_Queen_{label}_{index}", parts, rig.matrix_world.inverted(), label in ("Burrow", "Emerge"))
+
+with bpy.data.libraries.load(str(root / "Resource/Libraries/Void_BroodPod.blend")) as (_, target):
+    target.objects = ["VOID_BroodPod_Sealed", "VOID_BroodPod_Opened"]
+for pod in target.objects:
+    scene.collection.objects.link(pod)
+    bpy.context.view_layer.update()
+    emit(pod.name, [pod], pod.matrix_world.inverted())
 
 with bpy.data.libraries.load(str(root / "Resource/Libraries/Purifier.blend")) as (_, target):
     target.objects = ["CITY_Purifier"]

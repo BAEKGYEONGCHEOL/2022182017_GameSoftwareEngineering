@@ -527,6 +527,7 @@ void Game::DrawCampaignGroundObjects()
 	if (m_CurrentShip == 2)
 	{
 		DrawPurifierBuilding();
+		DrawQueenBroodPods();
 		CreateSceneActor("PurifierLabel", Control.x, Control.y, 0.0f, 1, Control.x + Control.y,
 			[this](const ActorTransform& transform) {
 				const auto screen = WorldToScreen(transform.x, transform.y);
