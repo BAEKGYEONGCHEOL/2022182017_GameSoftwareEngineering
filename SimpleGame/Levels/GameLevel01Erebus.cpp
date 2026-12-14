@@ -546,6 +546,11 @@ bool Game::IsFirstLevelAreaWalkable(float x, float y, float radius) const
 	return !IsBlockedByInteriorFixture(x, y, radius, true);
 }
 
+int Game::ExperienceRequiredForNextLevel() const
+{
+	return 100 + (m_PlayerLevel - 1) * 50;
+}
+
 void Game::AwardExperience(int amount, const WorldPoint& position)
 {
 	m_Experience += amount;
@@ -560,8 +565,8 @@ void Game::AwardExperience(int amount, const WorldPoint& position)
 	{
 		m_Experience -= m_ExperienceToNextLevel;
 		++m_PlayerLevel;
-		m_ExperienceToNextLevel = 100 + (m_PlayerLevel - 1) * 50;
-		m_StatPoints += 3;
+		m_ExperienceToNextLevel = ExperienceRequiredForNextLevel();
+		m_StatPoints += StatPointsPerLevel;
 		m_LevelUpFlash = 3.2f;
 		SetMessage(L"레벨 상승! 1: 화력, 2: 기동, 3: 생존에 스탯 포인트를 배분하십시오.", 5.0f);
 	}

@@ -66,6 +66,7 @@ void Game::CaptureDefenseEntry()
 
 void Game::RestoreDefenseEntry()
 {
+	ResetKillProgress();
 	m_PlayerLevel = m_DefenseEntry.level;
 	m_Experience = m_DefenseEntry.experience;
 	m_ExperienceToNextLevel = m_DefenseEntry.nextLevelExperience;

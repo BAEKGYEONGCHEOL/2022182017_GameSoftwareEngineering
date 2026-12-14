@@ -42,7 +42,7 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>v145</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
@@ -70,13 +70,13 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
-	<ItemDefinitionGroup>
-	  <ClCompile>
-		<AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)Dependencies\GLFW\include;$(ProjectDir)Dependencies\GLFW\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-		<PreprocessorDefinitions>GLEW_STATIC;_GLFW_WIN32;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-		<AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-	  </ClCompile>
-	</ItemDefinitionGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)Dependencies\GLFW\include;$(ProjectDir)Dependencies\GLFW\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>GLEW_STATIC;_GLFW_WIN32;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <LinkIncremental>true</LinkIncremental>
     <ExecutablePath>$(ExecutablePath)</ExecutablePath>
@@ -161,51 +161,114 @@
   <ItemGroup>
     <Text Include="ReadMe.txt" />
   </ItemGroup>
-	<ItemGroup>
-	<ClInclude Include="Actor.h" />
-	<ClInclude Include="Game.h" />
-	<ClInclude Include="LocalMonitoringServer.h" />
-	<ClInclude Include="ModelLibrary.h" />
-	<ClInclude Include="PrototypeRenderer.h" />
-	<ClInclude Include="SceneGraph.h" />
+  <ItemGroup>
+    <ClInclude Include="Actor.h" />
+    <ClInclude Include="Game.h" />
+    <ClInclude Include="LocalMonitoringServer.h" />
+    <ClInclude Include="ModelLibrary.h" />
+    <ClInclude Include="PrototypeRenderer.h" />
+    <ClInclude Include="SceneGraph.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="targetver.h" />
   </ItemGroup>
-	<ItemGroup>
-	<ClCompile Include="Actor.cpp" />
-	<ClCompile Include="Game.cpp" />
-	<ClCompile Include="Levels\GameLevel00NoctisTutorial.cpp" />
-	<ClCompile Include="Levels\GameLevel01Erebus.cpp" />
-	<ClCompile Include="Levels\GameLevel02Asterion.cpp" />
-	<ClCompile Include="Levels\GameLevel03Vesper.cpp" />
-	<ClCompile Include="Levels\GameLevel04Helios.cpp" />
-	<ClCompile Include="Levels\GameLevel05CentralRuin.cpp" />
-	<ClCompile Include="LocalMonitoringServer.cpp" />
-	<ClCompile Include="ModelLibrary.cpp" />
-	<ClCompile Include="PrototypeRenderer.cpp" />
-	<ClCompile Include="SceneGraph.cpp" />
-	<ClCompile Include="Dependencies\GLFW\src\context.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\egl_context.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\init.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\input.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\monitor.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\null_init.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\null_joystick.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\null_monitor.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\null_window.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\osmesa_context.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\platform.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\vulkan.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\wgl_context.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\win32_init.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\win32_joystick.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\win32_module.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\win32_monitor.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\win32_thread.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\win32_time.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\win32_window.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
-	<ClCompile Include="Dependencies\GLFW\src\window.c"><PrecompiledHeader>NotUsing</PrecompiledHeader><CompileAs>CompileAsC</CompileAs></ClCompile>
+  <ItemGroup>
+    <ClCompile Include="Actor.cpp" />
+    <ClCompile Include="Game.cpp" />
+    <ClCompile Include="Levels\GameLevel00NoctisTutorial.cpp" />
+    <ClCompile Include="Levels\GameLevel01Erebus.cpp" />
+    <ClCompile Include="Levels\GameLevel02Asterion.cpp" />
+    <ClCompile Include="Levels\GameLevel03Vesper.cpp" />
+    <ClCompile Include="Levels\GameLevel04Helios.cpp" />
+    <ClCompile Include="Levels\GameLevel05CentralRuin.cpp" />
+    <ClCompile Include="LocalMonitoringServer.cpp" />
+    <ClCompile Include="ModelLibrary.cpp" />
+    <ClCompile Include="PrototypeRenderer.cpp" />
+    <ClCompile Include="SceneGraph.cpp" />
+    <ClCompile Include="Dependencies\GLFW\src\context.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\egl_context.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\init.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\input.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\monitor.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\null_init.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\null_joystick.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\null_monitor.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\null_window.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\osmesa_context.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\platform.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\vulkan.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\wgl_context.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\win32_init.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\win32_joystick.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\win32_module.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\win32_monitor.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\win32_thread.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\win32_time.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\win32_window.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+    <ClCompile Include="Dependencies\GLFW\src\window.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
     <ClCompile Include="Renderer.cpp" />
     <ClCompile Include="SimpleGame.cpp" />
     <ClCompile Include="stdafx.cpp">
@@ -216,51 +279,51 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-	<None Include="Shaders\Prototype.fs">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Shaders\Prototype.vs">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Shaders\PrototypePost.fs">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Shaders\PrototypePost.vs">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Shaders\PrototypeBloom.fs">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Shaders\PrototypeSpace.fs">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Shaders\PrototypeSpace.vs">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Data\Models.txt">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Data\RuntimeMeshes.txt">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Data\PlanetaryCityMeshes.txt">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Data\VoidEmergenceMeshes.txt">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Data\VoidEliteMeshes.txt">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Data\VoidMotionMeshes.txt">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Data\FinaleMeshes.txt">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
-	<None Include="Monitoring\dashboard.html">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</None>
+    <None Include="Shaders\Prototype.fs">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Shaders\Prototype.vs">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Shaders\PrototypePost.fs">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Shaders\PrototypePost.vs">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Shaders\PrototypeBloom.fs">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Shaders\PrototypeSpace.fs">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Shaders\PrototypeSpace.vs">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Data\Models.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Data\RuntimeMeshes.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Data\PlanetaryCityMeshes.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Data\VoidEmergenceMeshes.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Data\VoidEliteMeshes.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Data\VoidMotionMeshes.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Data\FinaleMeshes.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Monitoring\dashboard.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="Shaders\SolidRect.fs" />
     <None Include="Shaders\SolidRect.vs" />
   </ItemGroup>

@@ -764,10 +764,7 @@ void Game::Reset()
 		state = {};
 	m_AsterionWitnessHeard = false;
 	m_AsterionRouteComplete = false;
-	m_CampaignFriendlyKills = 0;
-	m_CampaignInfamyKills = 0;
-	m_CampaignRecoveryKills = 0;
-	m_CampaignHostilityWarningUntil = 0.0f;
+	ResetKillProgress();
 	for (auto& progress : m_CampaignGround)
 		progress = {};
 	m_Mode = OnFoot;
@@ -806,11 +803,11 @@ void Game::Reset()
 	m_ExperienceOrbs.clear();
 	m_LevelWeaponCollected = true;
 	m_ShotsFired = 0;
-	m_PlayerLevel = 1;
+	m_PlayerLevel = DebugStartingLevel;
 	m_AmmoInMagazine = MagazineCapacity();
 	m_Experience = 0;
-	m_ExperienceToNextLevel = 100;
-	m_StatPoints = 0;
+	m_ExperienceToNextLevel = ExperienceRequiredForNextLevel();
+	m_StatPoints = (m_PlayerLevel - 1) * StatPointsPerLevel;
 	m_Firepower = 1;
 	m_Agility = 1;
 	m_Vitality = 1;
@@ -1190,6 +1187,7 @@ void Game::Update(float deltaSeconds)
 						FirstLevelPersonalShipDockPosition.y} :
 						m_Mode == FirstLevel ? WorldPoint{-52.0f, -57.0f}
 						: WorldPoint{-23.0f, -28.0f};
+					ResetKillProgress();
 					m_PlayerHealth = m_PlayerMaxHealth;
 					if (m_CurrentShip == 2)
 					{
@@ -2844,6 +2842,24 @@ void Game::HandleAttack()
 		-1});
 }
 
+void Game::ResetKillProgress()
+{
+	m_CampaignFriendlyKills = 0;
+	ClearNpcHostility();
+}
+
+void Game::ClearNpcHostility()
+{
+	m_CampaignInfamyKills = 0;
+	m_CampaignRecoveryKills = 0;
+	m_CampaignHostilityWarningUntil = 0.0f;
+	for (auto& shot : m_Projectiles)
+	{
+		if (shot.targetsPlayerOnly)
+			shot.life = 0.0f;
+	}
+}
+
 void Game::RecordFriendlyKill()
 {
 	++m_CampaignFriendlyKills;
@@ -2996,11 +3012,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 						enemy.kind == VoidKind::Heavy ? 125 : 25, enemy.position);
 					if (NpcsHostileToPlayer() && ++m_CampaignRecoveryKills >= CampaignRecoveryTarget)
 					{
-						m_CampaignInfamyKills = 0;
-						m_CampaignHostilityWarningUntil = 0.0f;
-						for (auto& shot : m_Projectiles)
-							if (shot.targetsPlayerOnly)
-								shot.life = 0.0f;
+						ClearNpcHostility();
 						SetMessage(L"공허종 50마리를 처치했습니다. 생존자들이 적대 태세를 해제합니다.", 5.0f);
 					}
 				}

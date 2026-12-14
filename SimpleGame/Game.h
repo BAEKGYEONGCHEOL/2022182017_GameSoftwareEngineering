@@ -310,6 +310,8 @@ class Game
 	int m_CampaignRecoveryKills = 0;
 	float m_CampaignHostilityWarningUntil = 0.0f;
 	bool NpcsHostileToPlayer() const { return m_CampaignInfamyKills >= CampaignHostilityThreshold; }
+	void ClearNpcHostility();
+	void ResetKillProgress();
 	void RecordFriendlyKill();
 	struct CampaignGroundProgress
 	{
@@ -569,6 +571,9 @@ class Game
 	bool m_LevelWeaponCollected;
 	int m_AmmoInMagazine;
 	int m_ShotsFired;
+	static constexpr int DebugStartingLevel = 20;
+	static constexpr int StatPointsPerLevel = 3;
+	int ExperienceRequiredForNextLevel() const;
 	int m_PlayerLevel;
 	int m_Experience;
 	int m_ExperienceToNextLevel;
