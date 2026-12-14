@@ -1867,13 +1867,12 @@ void Game::UpdatePurificationWave(float dt)
 			enemy.sourcePortal = -1;
 	}
 
-	// Use the same ground projection as WorldToScreen, independent of camera position.
-	progress.waveRadius += 740.0f * dt;
+	// The radius and hit distances are in ground tiles.
+	constexpr float tilesPerSecond = 16.35f;
+	progress.waveRadius += tilesPerSecond * dt;
 	const auto reached = [&](WorldPoint point)
 	{
-		const float x = (point.x - point.y) * TileWidth * 0.5f;
-		const float y = (point.x + point.y) * TileHeight * 0.5f;
-		return Length(x, y) <= progress.waveRadius;
+		return Length(point.x, point.y) <= progress.waveRadius;
 	};
 	m_VoidPortals.erase(std::remove_if(m_VoidPortals.begin(), m_VoidPortals.end(),
 		[&](const VoidPortal& portal) { return reached(portal.position); }), m_VoidPortals.end());
@@ -1894,7 +1893,8 @@ void Game::UpdatePurificationWave(float dt)
 			m_TotalTime - enemy.purifiedAt < PurificationDeathSeconds))
 			pending = true;
 	}
-	if (pending || progress.waveRadius < m_FirstLevelSize * TileWidth * 0.5f)
+	const float halfMap = m_FirstLevelSize * 0.5f;
+	if (pending || progress.waveRadius < Length(halfMap, halfMap))
 		return;
 
 	progress.waveRadius = -1.0f;
@@ -1910,13 +1910,12 @@ void Game::DrawPurificationWave()
 	const float radius = m_CampaignGround[2].waveRadius;
 	if (m_CurrentShip != 2 || radius <= 0.0f)
 		return;
-	const auto center = WorldToScreen(0.0f, 0.0f);
 	constexpr int segments = 256;
-	const float widths[] = {24.0f, 12.0f, 5.0f, 1.8f};
+	const float widths[] = {0.53f, 0.27f, 0.11f, 0.04f};
 	const float opacity[] = {0.07f, 0.16f, 0.38f, 0.95f};
 	const auto point = [&](float x, float y, float r) -> ScreenPoint
 	{
-		return {center.x + x * r, center.y + y * r};
+		return WorldToScreen(x * r, y * r);
 	};
 	float x = 1.0f;
 	float y = 0.0f;
@@ -1925,8 +1924,9 @@ void Game::DrawPurificationWave()
 		const float angle = i * 2.0f * Pi / segments;
 		const float nx = std::cos(angle);
 		const float ny = std::sin(angle);
-		if (std::abs(center.x + x * radius) < m_Renderer->Width() * 0.5f + 180.0f &&
-			std::abs(center.y + y * radius) < m_Renderer->Height() * 0.5f + 180.0f)
+		const auto edge = point(x, y, radius);
+		if (std::abs(edge.x) < m_Renderer->Width() * 0.5f + 180.0f &&
+			std::abs(edge.y) < m_Renderer->Height() * 0.5f + 180.0f)
 		{
 			for (int layer = 0; layer < 4; ++layer)
 			{
@@ -2168,12 +2168,14 @@ public:
 		const float size = queen ? QueenVoidMeshScale : (isQuadruped ? 17.0f : 19.0f);
 		const float yaw = QuantizeMeshFacing(std::atan2(enemy.facingDirection.y,
 			enemy.facingDirection.x) + ModelForwardAxisCorrection);
-		const float tilt = enemy.facingDirection.x > enemy.facingDirection.y ? -0.52f : 0.52f;
+		const float flatten = fall * fall * (3.0f - 2.0f * fall);
+		const float heightScale = 1.0f - 0.97f * flatten;
+		const float opacity = 1.0f - dissolve * dissolve * (3.0f - 2.0f * dissolve);
 		const ScopedHitFlash flash(game.m_Renderer, enemy.purifiedAt + HitFlashDuration,
 			game.m_TotalTime, 0.12f, 1.0f, 0.88f);
 		game.m_ModelLibrary.DrawMesh(game.m_Renderer,
 			isQuadruped ? "void_quadruped" : ElitePoseMesh(enemy), foot.x, foot.y,
-			size * (1.0f - dissolve * dissolve), yaw, tilt * fall, 1.0f - 0.82f * fall * fall);
+			size, yaw, 0.0f, heightScale, 0.0f, 0.0f, 0.0f, false, nullptr, false, opacity);
 		if (dissolve <= 0.0f)
 			return;
 		const float glow = 4.0f * dissolve * (1.0f - dissolve);
@@ -5227,6 +5229,7 @@ void Game::RenderFirstLevel()
 				type == 3 ? 0.045f : type == 2 ? 0.20f : 0.13f, 1.0f);
 		}
 	}
+	DrawPurificationWave();
 	CreateInteriorPropActors(m_LevelInteriorProps);
 	DrawVoidPortals();
 	CreatePersonalShipInteriorActors(m_CurrentShip == 5 ? HeliosDockPosition() : FirstLevelPersonalShipDockPosition);
@@ -5289,7 +5292,6 @@ void Game::RenderFirstLevel()
 
 	m_SceneGraph.Render();
 	WorldVisibility::DrawOverlays(*this);
-	DrawPurificationWave();
 	m_Renderer->SetSceneMetrics(m_SceneGraph.VisibleActorCount(),
 		m_SceneGraph.CulledActorCount(),
 		m_SceneGraph.ActorPoolSize(),
@@ -5978,6 +5980,48 @@ void Game::RenderGameplayMinimap()
 		const float diameter = 1.0f + 3.0f * portal.size;
 		m_Renderer->DrawEllipse(marker.x, marker.y, diameter, diameter,
 			0.30f, 0.055f, 0.48f, 1.0f);
+	}
+	for (const Enemy& enemy : m_Enemies)
+	{
+		if (enemy.kind != VoidKind::Queen || !enemy.active || enemy.health <= 0 ||
+			std::fabs(enemy.position.x - centerTileX) > radius ||
+			std::fabs(enemy.position.y - centerTileY) > radius)
+			continue;
+
+		const ScreenPoint marker = project(enemy.position.x, enemy.position.y);
+		const float width = 13.0f + 1.5f * std::sin(2.0f * Pi * m_TotalTime / 1.2f);
+		// Mirror two halves, leaving the eye triangles open to the terrain underneath.
+		for (int side = -1; side <= 1; side += 2)
+		{
+			const auto point = [&](float x, float y) -> ScreenPoint
+			{
+				return {marker.x + side * width * x, marker.y + width * y};
+			};
+			const ScreenPoint crest = point(0.0f, 0.31f);
+			const ScreenPoint notch = point(0.17f, 0.16f);
+			const ScreenPoint horn = point(0.50f, 0.33f);
+			const ScreenPoint cheek = point(0.25f, -0.11f);
+			const ScreenPoint fang = point(0.33f, -0.32f);
+			const ScreenPoint chin = point(0.0f, -0.12f);
+			const ScreenPoint outerEye = point(0.245f, 0.125f);
+			const ScreenPoint lowerEye = point(0.16f, -0.065f);
+			const ScreenPoint innerEye = point(0.035f, -0.05f);
+			const auto fill = [&](ScreenPoint a, ScreenPoint b, ScreenPoint c)
+			{
+				m_Renderer->DrawTriangle(a, side > 0 ? c : b, side > 0 ? b : c,
+					1.0f, 0.045f, 0.075f, 1.0f);
+			};
+			fill(crest, notch, innerEye);
+			fill(notch, outerEye, innerEye);
+			fill(notch, horn, outerEye);
+			fill(horn, cheek, outerEye);
+			fill(cheek, lowerEye, outerEye);
+			fill(cheek, fang, lowerEye);
+			fill(fang, chin, lowerEye);
+			fill(chin, innerEye, lowerEye);
+			fill(chin, crest, innerEye);
+		}
+		break;
 	}
 	const float playerX = m_Player.x - centerTileX;
 	const float playerY = m_Player.y - centerTileY;

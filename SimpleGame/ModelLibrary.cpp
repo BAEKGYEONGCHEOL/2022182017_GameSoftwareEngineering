@@ -73,7 +73,8 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	float localPivotY,
 	bool rotateAroundVisualCenter,
 	const float* silhouetteColor,
-	bool uprightNose) const
+	bool uprightNose,
+	float opacity) const
 {
 	auto mesh = m_Meshes.find(meshName);
 	if (mesh == m_Meshes.end())
@@ -97,7 +98,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 				cached->uprightNose == uprightNose)
 			{
 				if (renderer != nullptr)
-					renderer->DrawTriangles(cached->triangles, x, y, silhouetteColor);
+					renderer->DrawTriangles(cached->triangles, x, y, silhouetteColor, opacity);
 				std::rotate(cached, cached + 1, projections.end());
 				return;
 			}
@@ -302,7 +303,7 @@ void ModelLibrary::DrawMesh(PrototypeRenderer* renderer,
 	if (renderer != NULL)
 	{
 		renderer->DrawTriangles(
-			*renderTriangles, x, y, silhouetteColor);
+			*renderTriangles, x, y, silhouetteColor, opacity);
 	}
 }
 

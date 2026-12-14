@@ -70,7 +70,8 @@ class PrototypeRenderer
 	void SetMeshFlash(float red, float green, float blue, float amount);
 	void DrawTriangles(
 		const std::vector<ColoredTriangle>& triangles, float offsetX = 0.0f,
-		float offsetY = 0.0f, const float* silhouetteColor = nullptr);
+		float offsetY = 0.0f, const float* silhouetteColor = nullptr,
+		float opacity = 1.0f);
 	void DrawRect(float x, float y, float width, float height, float r, float g, float b, float a);
 	void DrawDiamond(
 		float x, float y, float width, float height, float r, float g, float b, float a);

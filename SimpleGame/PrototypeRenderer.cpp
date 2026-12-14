@@ -369,7 +369,8 @@ void PrototypeRenderer::SetMeshFlash(float red, float green, float blue, float a
 
 void PrototypeRenderer::DrawTriangles(
 	const std::vector<ColoredTriangle>& triangles, float offsetX, float offsetY,
-	const float* silhouetteColor)
+	const float* silhouetteColor,
+	float opacity)
 {
 	if (!m_Initialized || triangles.empty())
 		return;
@@ -396,7 +397,7 @@ void PrototypeRenderer::DrawTriangles(
 			*destination++ = red;
 			*destination++ = green;
 			*destination++ = blue;
-			*destination++ = triangle.alpha;
+			*destination++ = triangle.alpha * opacity;
 			*destination++ = 0.0f;
 			*destination++ = 0.0f;
 			*destination++ = 0.0f;

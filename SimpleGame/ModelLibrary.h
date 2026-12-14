@@ -57,7 +57,8 @@ class ModelLibrary
 		float localPivotY = 0.0f,
 		bool rotateAroundVisualCenter = false,
 		const float* silhouetteColor = nullptr,
-		bool uprightNose = false) const;
+		bool uprightNose = false,
+		float opacity = 1.0f) const;
 	void PrecacheMesh(const std::string& meshName,
 		float scale = 1.0f,
 		float rotation = 0.0f,
