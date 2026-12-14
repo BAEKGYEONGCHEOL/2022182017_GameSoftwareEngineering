@@ -314,6 +314,7 @@ class Game
 	void SpawnPurifierPortalClusters(int wave);
 	void GeneratePurifierDefense();
 	void PopulateFinaleAftermath();
+	void PopulatePlanetAftermath();
 	int NearbyFinaleRecord() const;
 	void ReadFinaleRecord(StoryDocument& record);
 	void UpdatePurifierDefense(float dt);
@@ -344,6 +345,7 @@ class Game
 	void RecordFriendlyKill();
 	struct CampaignGroundProgress
 	{
+		bool aftermathPopulationPlaced = false;
 		static constexpr float HeliosDefenseSeconds = 90.0f;
 		static constexpr int HeliosDeviceMaxHealth = 500;
 		static constexpr int PurifierMaxHealth = 5000;

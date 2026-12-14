@@ -83,16 +83,55 @@ void Game::PopulateFinaleAftermath()
 			break;
 		}
 
+	int survivingGuards = 0;
+	for (auto& npc : m_LevelSurvivors)
+	{
+		if (npc.health <= 0.0f || !npc.erebusReinforcement)
+			continue;
+		const int index = survivingGuards++;
+		if (index % 2 == 0)
+			npc.pattern = index % 4 == 0 ? LevelSurvivor::WarWearySoldierPattern :
+				LevelSurvivor::DisillusionedSoldierPattern;
+	}
+}
+
+void Game::PopulatePlanetAftermath()
+{
+	if (m_CurrentShip == 2)
+		return;
+	auto& progress = m_CampaignGround[m_CurrentShip];
+	if (progress.aftermathPopulationPlaced)
+		return;
+	progress.aftermathPopulationPlaced = true;
+
+	const bool tutorial = m_CurrentShip == 0;
+	auto& survivors = tutorial ? m_TutorialSurvivors : m_LevelSurvivors;
+	const float mapWidth = tutorial ? 56.0f : static_cast<float>(m_FirstLevelSize);
+	const float origin = tutorial ? -34.0f : -mapWidth * 0.5f;
+	const int sectorsPerAxis = std::max(2, static_cast<int>(std::ceil(mapWidth / 64.0f)));
+	const float sectorWidth = mapWidth / sectorsPerAxis;
+	const auto boarding = BoardingPosition();
+	std::mt19937 random(m_LevelSeed ^ (0xA67E2u + m_CurrentShip));
+	std::uniform_real_distribution<float> offset(0.08f, 0.92f);
 	const int roles[] = {LevelSurvivor::WarWearyRefugeePattern, LevelSurvivor::WarWearySoldierPattern,
 		LevelSurvivor::DisillusionedRefugeePattern, LevelSurvivor::DisillusionedSoldierPattern};
 	for (int sector = 0; sector < sectorsPerAxis * sectorsPerAxis; ++sector)
 		for (int attempt = 0; attempt < 120; ++attempt)
 		{
-			const WorldPoint point = candidate(sector);
-			if (!clear(point))
+			const WorldPoint point = {origin + (sector % sectorsPerAxis + offset(random)) * sectorWidth,
+				origin + (sector / sectorsPerAxis + offset(random)) * sectorWidth};
+			const auto near = [&](WorldPoint other, float clearance) {
+				return std::hypot(point.x - other.x, point.y - other.y) < clearance;
+			};
+			if (!(tutorial ? CanMoveTo(point.x, point.y, 1.0f) : IsFirstLevelAreaWalkable(point.x, point.y, 1.0f)) ||
+				near(boarding, 6.0f) ||
+				std::any_of(survivors.begin(), survivors.end(), [&](const auto& npc) { return near(npc.position, 2.5f); }) ||
+				std::any_of(m_StoryDocuments.begin(), m_StoryDocuments.end(), [&](const auto& record) { return near(record.position, 3.0f); }) ||
+				(tutorial && std::any_of(m_NeutralNpcs.begin(), m_NeutralNpcs.end(),
+					[&](const auto& npc) { return near(npc.position, 2.5f); })))
 				continue;
-			const int id = static_cast<int>(m_LevelSurvivors.size());
-			m_LevelSurvivors.push_back({point, id, false, roles[sector % 4], 3.0f, 0.0f,
+			const int id = static_cast<int>(survivors.size());
+			survivors.push_back({point, id, false, roles[(sector + sector / sectorsPerAxis) % 4], 3.0f, 0.0f,
 				0.0f, 0.0f, point, false, false, {0.0f, 1.0f}, -1});
 			break;
 		}

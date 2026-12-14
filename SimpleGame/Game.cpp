@@ -1351,6 +1351,7 @@ void Game::Update(float deltaSeconds)
 							PrepareLiberatedRegion(m_CurrentShip, m_LevelSurvivors, m_StoryDocuments);
 						}
 						PlacePortalRemains();
+						PopulatePlanetAftermath();
 					}
 					m_GroundStates[m_CurrentShip].visited = true;
 					const WorldPoint dock = m_CurrentShip == 5 ? HeliosDockPosition() :
@@ -1376,7 +1377,10 @@ void Game::Update(float deltaSeconds)
 					m_Mode = OnFoot;
 					SwapGroundState(0);
 					if (PurificationComplete())
+					{
 						PlacePortalRemains();
+						PopulatePlanetAftermath();
+					}
 					m_GroundStates[0].visited = true;
 					m_Player = {-23.0f, -28.0f};
 					m_Quest = PurificationComplete() ? QuestComplete :
