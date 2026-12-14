@@ -9,6 +9,8 @@ from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generate_blender_pack as kit
 
+POD_SCALE = 2.0
+
 
 def build(name, opened, materials):
     group = kit.coll(name)
@@ -71,6 +73,9 @@ def build(name, opened, materials):
     obj = kit.join_objects(name, parts, group)
     bpy.context.scene.cursor.location = (0,0,0)
     bpy.ops.object.origin_set(type='ORIGIN_CURSOR')
+    for vertex in obj.data.vertices:
+        vertex.co *= POD_SCALE
+    obj.data.update()
     obj.asset_mark()
     obj.asset_data.description = 'Void Queen brood pod, with a ground-contact origin.'
     obj['drop_axis'] = '-Z'
@@ -95,20 +100,20 @@ def main():
     opened = build('VOID_BroodPod_Opened', True, materials)
     for obj in (sealed, opened):
         assert abs(min(v.co.z for v in obj.data.vertices)) < .0001
-    sealed.location.x, opened.location.x = -2.35, 2.35
+    sealed.location.x, opened.location.x = -2.35 * POD_SCALE, 2.35 * POD_SCALE
     scene = bpy.context.scene
-    bpy.ops.object.camera_add(location=(3,-11,7))
+    bpy.ops.object.camera_add(location=Vector((3,-11,7)) * POD_SCALE)
     camera = bpy.context.object
-    camera.rotation_euler = (Vector((0,0,1.35))-camera.location).to_track_quat('-Z','Y').to_euler()
+    camera.rotation_euler = (Vector((0,0,1.35))*POD_SCALE-camera.location).to_track_quat('-Z','Y').to_euler()
     camera.data.type = 'ORTHO'
-    camera.data.ortho_scale = 9.6
+    camera.data.ortho_scale = 9.6 * POD_SCALE
     scene.camera = camera
     for location, color in (((-4,-5,7),(.79,.78,1)), ((4,3,6),(1,.47,.78))):
-        bpy.ops.object.light_add(type='AREA',location=location)
+        bpy.ops.object.light_add(type='AREA',location=Vector(location) * POD_SCALE)
         light = bpy.context.object
         light.rotation_euler = (-light.location).to_track_quat('-Z','Y').to_euler()
-        light.data.energy = 1100
-        light.data.size = 6
+        light.data.energy = 1100 * POD_SCALE ** 2
+        light.data.size = 6 * POD_SCALE
         light.data.color = color
     scene.world = bpy.data.worlds.new('Brood pod studio')
     scene.world.use_nodes = True

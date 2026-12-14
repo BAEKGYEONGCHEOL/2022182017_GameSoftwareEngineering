@@ -2153,6 +2153,7 @@ void Game::UpdatePurificationWave(float dt)
 	{
 		progress.waveRadius = 0.0f;
 		progress.queenAnnouncementUntil = 0.0f;
+		progress.queenRetreatNoticeUntil = 0.0f;
 		progress.queenBroodPods.clear();
 		m_Projectiles.clear();
 		m_NextVoidPortal = 0;
@@ -2624,7 +2625,8 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 			continue;
 		enemy.moving = false;
 		enemy.raidRemaining = std::max(0.0f, enemy.raidRemaining - deltaSeconds);
-		enemy.attackCooldown = std::max(0.0f, enemy.attackCooldown - deltaSeconds);
+		const float previousAttackCooldown = enemy.attackCooldown;
+		enemy.attackCooldown = std::max(0.0f, previousAttackCooldown - deltaSeconds);
 
 		WorldPoint target = game.m_Player;
 		int targetType = 0;
@@ -2730,6 +2732,17 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 			attackRange = edgeDistance + 1.0f;
 		}
 		bool eliteStrike = false;
+		if (queen && defendingPurifier)
+		{
+			const bool attacking = enemy.attackPoseTime >= 0.0f;
+			const bool waitingToAttack = hasCombatTarget && attackDistance <= attackRange;
+			if (attacking || waitingToAttack)
+			{
+				const float attackTimeLeft = attacking ? QueenAttackPoseDuration - enemy.attackPoseTime : 0.0f;
+				game.ChargeQueenBroodPods(enemy, std::min(deltaSeconds, std::max(attackTimeLeft,
+					waitingToAttack ? previousAttackCooldown : 0.0f)));
+			}
+		}
 		if (enemy.kind != VoidKind::Quadruped)
 		{
 			if (enemy.attackPoseTime >= 0.0f)
@@ -2738,7 +2751,7 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 				const float previous = enemy.attackPoseTime;
 				enemy.attackPoseTime += deltaSeconds;
 				eliteStrike = previous < impactTime && enemy.attackPoseTime >= impactTime;
-				if (enemy.attackPoseTime >= (queen ? 32.0f / 30.0f : 1.0f))
+				if (enemy.attackPoseTime >= (queen ? QueenAttackPoseDuration : 1.0f))
 					enemy.attackPoseTime = -1.0f;
 				if (!eliteStrike || !hasCombatTarget || attackDistance > attackRange)
 					continue;
@@ -3358,7 +3371,13 @@ void Game::ApplyProjectileHit(Enemy& enemy, int damage)
 		enemy.healthBarUntil = 0.0f;
 		enemy.hitFlashUntil = 0.0f;
 		enemy.burrowPoseTime = 0.0f;
-		SetMessage(L"공허종 여왕이 지면 아래로 잠복합니다.", 4.0f);
+		auto& progress = m_CampaignGround[2];
+		progress.queenAnnouncementUntil = 0.0f;
+		progress.queenRetreatNoticeUntil = m_TotalTime + 5.0f;
+		const auto guard = std::find_if(m_LevelSurvivors.begin(), m_LevelSurvivors.end(),
+			[](const LevelSurvivor& npc) { return npc.health > 0.0f && npc.erebusReinforcement; });
+		SetDialogue(L"수비대 무전: 여왕이 도망쳤다! 조금만 더 버텨라!",
+			guard != m_LevelSurvivors.end() ? guard->position : m_Player, 5.0f);
 		return;
 	}
 
@@ -6102,12 +6121,15 @@ void Game::RenderInterface()
 	const bool redWarning = hostilityWarning || queenWarning;
 	const bool entryObjective = (m_Mode == FirstLevel || m_Mode == OnFoot) &&
 		m_EntryObjectiveUntil > m_TotalTime;
-	if ((redWarning || entryObjective) && !m_Paused)
+	const bool queenRetreatNotice = m_Mode == FirstLevel && m_CurrentShip == 2 &&
+		m_CampaignGround[2].queenRetreatNoticeUntil > m_TotalTime;
+	if ((redWarning || queenRetreatNotice || entryObjective) && !m_Paused)
 	{
 		const float panelWidth = std::min(580.0f, std::max(56.0f, static_cast<float>(width) - 28.0f));
 		const auto lines = WrapTextToWidth(
 			queenWarning ? L"공허종 여왕이 등장했습니다" :
 			hostilityWarning ? L"당신은 너무 많은 아군을 사살했습니다. 모든 아군이 당신을 적으로 인식할 것입니다." :
+			queenRetreatNotice ? L"여왕이 도주했습니다. 하지만 곧 돌아올 것입니다." :
 				m_EntryObjective,
 			panelWidth - 36.0f);
 		constexpr float lineHeight = 26.0f;

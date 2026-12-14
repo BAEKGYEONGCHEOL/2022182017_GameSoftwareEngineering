@@ -76,6 +76,7 @@ struct Obstacle
 enum class VoidKind { Quadruped, Heavy, Ranged, Queen };
 constexpr int QueenBaseHealth = 300;
 constexpr float QueenVoidMeshScale = 28.0f;
+constexpr float QueenAttackPoseDuration = 32.0f / 30.0f;
 constexpr int QueenBurrowFrameCount = 14;
 constexpr float QueenBurrowFrameRate = 15.0f;
 constexpr float QueenBurrowDuration = QueenBurrowFrameCount / QueenBurrowFrameRate;
@@ -308,7 +309,8 @@ class Game
 	void SpawnPurifierPortalClusters(int wave);
 	void GeneratePurifierDefense();
 	void UpdatePurifierDefense(float dt);
-	void LaunchQueenBroodPods(WorldPoint queenPosition);
+	bool LaunchQueenBroodPods(const Enemy& queen);
+	void ChargeQueenBroodPods(const Enemy& queen, float dt);
 	void UpdateQueenBroodPods(float dt);
 	void DrawQueenBroodPods();
 	void UpdatePurificationWave(float dt);
@@ -358,7 +360,8 @@ class Game
 		float queenReturn = 0.0f;
 		int queenEmergences = 0;
 		int queenEntrance = -1;
-		float nextBroodPodCast = 0.0f;
+		float broodPodAttackTime = 0.0f;
+		float broodPodRetryAt = 0.0f;
 		unsigned int broodPodCasts = 0;
 		struct BroodPod
 		{
@@ -370,6 +373,7 @@ class Game
 		};
 		std::vector<BroodPod> queenBroodPods;
 		float queenAnnouncementUntil = 0.0f;
+		float queenRetreatNoticeUntil = 0.0f;
 		float failedRestartAt = 0.0f;
 	};
 	CampaignGroundProgress m_CampaignGround[6];

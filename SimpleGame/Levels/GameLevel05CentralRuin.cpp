@@ -24,7 +24,7 @@ static_assert(PurificationTime > 0.0f && PurifierPortalInterval > 0.0f,
 	"Purifier defense and portal interval must be positive.");
 constexpr int PurifierClustersPerWave = 4;
 constexpr float PurifierPortalExclusion = 23.0f;
-constexpr float QueenBroodPodCooldown = 7.0f;
+constexpr float QueenBroodPodCooldown = 12.0f;
 constexpr int BroodPodsPerCast = 4;
 constexpr int BroodQuadrupeds = 8;
 constexpr int BroodRanged = 4;
@@ -32,6 +32,11 @@ constexpr int BroodHeavy = 1;
 constexpr int BroodlingsPerPod = BroodQuadrupeds + BroodRanged + BroodHeavy;
 constexpr float BroodPodFallSeconds = 1.5f;
 constexpr float BroodPodOpenedSeconds = 5.0f;
+constexpr float BroodSpawnRadii[] = {5.5f, 4.5f, 3.5f};
+constexpr float BroodPodMeshScale = 19.0f;
+constexpr float BroodPodTiltStep = 0.17453293f;
+constexpr const char* BroodPodSealedMesh = "VOID_BroodPod_Sealed";
+constexpr const char* BroodPodOpenedMesh = "VOID_BroodPod_Opened";
 constexpr float FullTurn = 6.2831853f;
 }
 
@@ -125,29 +130,40 @@ bool Game::IsNearPurifier() const
 		std::max(0.0f, std::fabs(m_Player.y - footprint.y) - footprint.halfHeight)) <= 2.5f;
 }
 
-void Game::LaunchQueenBroodPods(WorldPoint queenPosition)
+bool Game::LaunchQueenBroodPods(const Enemy& queen)
 {
 	auto& progress = m_CampaignGround[2];
 	auto& pods = progress.queenBroodPods;
 	std::mt19937 random(m_LevelSeed ^ (0xB200Du + progress.broodPodCasts++));
 	std::uniform_real_distribution<float> angle(0.0f, FullTurn);
+	const float sectorWidth = FullTurn / BroodPodsPerCast;
+	std::uniform_real_distribution<float> jitter(-sectorWidth * 0.35f, sectorWidth * 0.35f);
+	const float headingOffset = std::atan2(queen.facingDirection.y, queen.facingDirection.x) + jitter(random);
 	std::uniform_real_distribution<float> radius(5.0f, 17.0f);
 	std::uniform_real_distribution<float> drift(4.0f, 7.5f);
 	std::uniform_real_distribution<float> height(340.0f, 420.0f);
+	const auto footprint = BuildMeshCollision(0.0f, 0.0f, BroodPodOpenedMesh,
+		BroodPodMeshScale, 0.0f, 2.5f, 2.5f);
+	const float clearance = std::max(footprint.halfWidth, footprint.halfHeight);
+	std::vector<CampaignGroundProgress::BroodPod> volley;
+	volley.reserve(BroodPodsPerCast);
 	for (int podIndex = 0; podIndex < BroodPodsPerCast; ++podIndex)
+	{
 		for (int attempt = 0; attempt < 256; ++attempt)
 		{
-			const float heading = angle(random);
+			const float heading = headingOffset + podIndex * sectorWidth + jitter(random);
 			const float distance = radius(random);
-			const WorldPoint landing = {queenPosition.x + std::cos(heading) * distance,
-				queenPosition.y + std::sin(heading) * distance};
-			if (!IsFirstLevelAreaWalkable(landing.x, landing.y, 1.5f) ||
+			const WorldPoint landing = {queen.position.x + std::cos(heading) * distance,
+				queen.position.y + std::sin(heading) * distance};
+			const auto overlaps = [&](const auto& pod) {
+				return std::hypot(landing.x - pod.landing.x, landing.y - pod.landing.y) < 2.0f * clearance;
+			};
+			if (!IsFirstLevelAreaWalkable(landing.x, landing.y, clearance) ||
 				std::any_of(m_VoidPortals.begin(), m_VoidPortals.end(), [&](const VoidPortal& portal) {
 					return std::hypot(landing.x - portal.position.x, landing.y - portal.position.y) < 3.5f;
 				}) ||
-				std::any_of(pods.begin(), pods.end(), [&](const auto& pod) {
-					return std::hypot(landing.x - pod.landing.x, landing.y - pod.landing.y) < 3.0f;
-				}))
+				std::any_of(pods.begin(), pods.end(), overlaps) ||
+				std::any_of(volley.begin(), volley.end(), overlaps))
 				continue;
 			const float approachAngle = angle(random);
 			const float approachDistance = drift(random);
@@ -155,9 +171,26 @@ void Game::LaunchQueenBroodPods(WorldPoint queenPosition)
 				std::sin(approachAngle) * approachDistance};
 			if (std::fabs(approach.x - approach.y) < 1.75f)
 				approach.y = -approach.y;
-			pods.push_back({landing, approach, height(random)});
+			volley.push_back({landing, approach, height(random)});
 			break;
 		}
+		if (volley.size() != static_cast<size_t>(podIndex + 1))
+			return false;
+	}
+	pods.insert(pods.end(), volley.begin(), volley.end());
+	return true;
+}
+
+void Game::ChargeQueenBroodPods(const Enemy& queen, float dt)
+{
+	auto& progress = m_CampaignGround[2];
+	progress.broodPodAttackTime = std::min(QueenBroodPodCooldown, progress.broodPodAttackTime + dt);
+	if (progress.broodPodAttackTime < QueenBroodPodCooldown || m_TotalTime < progress.broodPodRetryAt)
+		return;
+	if (LaunchQueenBroodPods(queen))
+		progress.broodPodAttackTime = 0.0f;
+	else
+		progress.broodPodRetryAt = m_TotalTime + 0.5f;
 }
 
 void Game::UpdateQueenBroodPods(float dt)
@@ -169,16 +202,16 @@ void Game::UpdateQueenBroodPods(float dt)
 		if (pod.age < BroodPodFallSeconds || pod.hatchlings == BroodlingsPerPod)
 			continue;
 		// Live brood counts toward later portal waves after bypassing the portal limit at impact.
-		for (int ring = 1; ring <= 10 && pod.hatchlings < BroodlingsPerPod; ++ring)
+		for (int ring = 0; ring < 3 && pod.hatchlings < BroodlingsPerPod; ++ring)
 			for (int slot = 0; slot < 16 && pod.hatchlings < BroodlingsPerPod; ++slot)
 			{
 				const float angle = FullTurn * (slot + (ring % 2) * 0.5f) / 16.0f;
-				const float radius = 1.6f + ring;
+				const float radius = BroodSpawnRadii[ring];
 				const WorldPoint point = {pod.landing.x + std::cos(angle) * radius,
 					pod.landing.y + std::sin(angle) * radius};
 				const int index = pod.hatchlings;
-				const VoidKind kind = index < BroodQuadrupeds ? VoidKind::Quadruped :
-					index < BroodQuadrupeds + BroodRanged ? VoidKind::Ranged : VoidKind::Heavy;
+				const VoidKind kind = index < BroodHeavy ? VoidKind::Heavy :
+					index < BroodHeavy + BroodQuadrupeds ? VoidKind::Quadruped : VoidKind::Ranged;
 				const float bodyRadius = kind == VoidKind::Heavy ?
 					std::max(m_HeavyVoidFootprint.halfWidth, m_HeavyVoidFootprint.halfHeight) : 0.4f;
 				const float spacing = std::max(1.1f, bodyRadius + 0.4f);
@@ -214,6 +247,10 @@ void Game::UpdateQueenBroodPods(float dt)
 
 void Game::DrawQueenBroodPods()
 {
+	if (m_CampaignGround[2].queenBroodPods.empty())
+		return;
+	const float sealedCenterHeight = BroodPodMeshScale *
+		m_ModelLibrary.GetGroundedMeshHeight(BroodPodSealedMesh, 0.0f);
 	for (const auto& pod : m_CampaignGround[2].queenBroodPods)
 	{
 		const float t = std::min(1.0f, pod.age / BroodPodFallSeconds);
@@ -221,19 +258,31 @@ void Game::DrawQueenBroodPods()
 		const float height = pod.initialHeight * (1.0f - t * t);
 		const WorldPoint ground = {pod.landing.x + pod.approach.x * (1.0f - t),
 			pod.landing.y + pod.approach.y * (1.0f - t)};
+		float tilt = 0.0f;
 		if (airborne)
 		{
+			// Project the descent tangent, including the changing vertical velocity.
+			const auto projectedGround = WorldToScreen(ground.x, ground.y);
+			const auto forward = WorldToScreen(ground.x - pod.approach.x, ground.y - pod.approach.y,
+				-2.0f * pod.initialHeight * t);
+			tilt = std::atan2(forward.x - projectedGround.x, projectedGround.y - forward.y);
+			// Nearby tilt angles reuse the same cached mesh projection.
+			tilt = std::round(tilt / BroodPodTiltStep) * BroodPodTiltStep;
 			CreateSceneActor("BroodPodShadow", ground.x, ground.y, 0.0f, 1, ground.x + ground.y,
 				[this, t](const ActorTransform& transform) {
 					const auto floor = WorldToScreen(transform.x, transform.y);
-					m_Renderer->DrawSoftShadow(floor.x, floor.y, 36.0f, 13.0f, 0.25f + 0.55f * t);
+					m_Renderer->DrawSoftShadow(floor.x, floor.y, 72.0f, 26.0f, 0.25f + 0.55f * t);
 				});
 		}
-		CreateSceneActor("QueenBroodPod", ground.x, ground.y, height, airborne ? 2 : 1, ground.x + ground.y,
-			[this, airborne](const ActorTransform& transform) {
+		const float drawHeight = airborne ? height + sealedCenterHeight : 0.0f;
+		CreateSceneActor("QueenBroodPod", ground.x, ground.y, drawHeight, airborne ? 2 : 1, ground.x + ground.y,
+			[this, airborne, tilt](const ActorTransform& transform) {
 				const auto screen = WorldToScreen(transform.x, transform.y, transform.height);
-				m_ModelLibrary.DrawMesh(m_Renderer, airborne ? "VOID_BroodPod_Sealed" : "VOID_BroodPod_Opened",
-					screen.x, screen.y, 19.0f);
+				if (airborne)
+					m_ModelLibrary.DrawMesh(m_Renderer, BroodPodSealedMesh, screen.x, screen.y,
+						BroodPodMeshScale, 0.0f, tilt, 1.0f, 0.0f, 0.0f, 0.0f, true);
+				else
+					m_ModelLibrary.DrawMesh(m_Renderer, BroodPodOpenedMesh, screen.x, screen.y, BroodPodMeshScale);
 			});
 	}
 }
@@ -359,7 +408,6 @@ void Game::UpdatePurifierDefense(float dt)
 				return;
 			queen->emergePoseTime = -1.0f;
 			queen->active = true;
-			progress.nextBroodPodCast = progress.elapsed;
 		}
 		if (queen->burrowPoseTime >= 0.0f)
 		{
@@ -371,16 +419,7 @@ void Game::UpdatePurifierDefense(float dt)
 			}
 			return;
 		}
-		if (queen->active)
-		{
-			if (progress.elapsed >= progress.nextBroodPodCast)
-			{
-				LaunchQueenBroodPods(queen->position);
-				progress.nextBroodPodCast = progress.elapsed + QueenBroodPodCooldown;
-			}
-			return;
-		}
-		if (progress.queenReturn <= 0.0f)
+		if (queen->active || progress.queenReturn <= 0.0f)
 			return;
 	}
 	if (progress.elapsed < std::max(16.0f, progress.queenReturn))
