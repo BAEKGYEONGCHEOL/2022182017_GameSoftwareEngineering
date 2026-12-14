@@ -120,15 +120,15 @@ void Game::PopulatePlanetAftermath()
 		{
 			const WorldPoint point = {origin + (sector % sectorsPerAxis + offset(random)) * sectorWidth,
 				origin + (sector / sectorsPerAxis + offset(random)) * sectorWidth};
-			const auto near = [&](WorldPoint other, float clearance) {
+			const auto withinClearance = [&](WorldPoint other, float clearance) {
 				return std::hypot(point.x - other.x, point.y - other.y) < clearance;
 			};
 			if (!(tutorial ? CanMoveTo(point.x, point.y, 1.0f) : IsFirstLevelAreaWalkable(point.x, point.y, 1.0f)) ||
-				near(boarding, 6.0f) ||
-				std::any_of(survivors.begin(), survivors.end(), [&](const auto& npc) { return near(npc.position, 2.5f); }) ||
-				std::any_of(m_StoryDocuments.begin(), m_StoryDocuments.end(), [&](const auto& record) { return near(record.position, 3.0f); }) ||
+				withinClearance(boarding, 6.0f) ||
+				std::any_of(survivors.begin(), survivors.end(), [&](const auto& npc) { return withinClearance(npc.position, 2.5f); }) ||
+				std::any_of(m_StoryDocuments.begin(), m_StoryDocuments.end(), [&](const auto& record) { return withinClearance(record.position, 3.0f); }) ||
 				(tutorial && std::any_of(m_NeutralNpcs.begin(), m_NeutralNpcs.end(),
-					[&](const auto& npc) { return near(npc.position, 2.5f); })))
+					[&](const auto& npc) { return withinClearance(npc.position, 2.5f); })))
 				continue;
 			const int id = static_cast<int>(survivors.size());
 			survivors.push_back({point, id, false, roles[(sector + sector / sectorsPerAxis) % 4], 3.0f, 0.0f,
