@@ -3850,6 +3850,10 @@ bool Game::IsBlockedByInteriorFixture(
 		return OverlapsObstacle(x, y, radius, terminal);
 	}
 
+	// The finale checks the purifier's own footprint in IsFirstLevelAreaWalkable.
+	if (m_CurrentShip == 2)
+		return false;
+
 	for (int engineIndex = 0; engineIndex < ErebusEngineCount; ++engineIndex)
 	{
 		const Obstacle engine = BuildMeshCollision(m_LevelEnginePositions[engineIndex].x,

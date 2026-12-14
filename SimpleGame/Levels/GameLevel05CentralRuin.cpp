@@ -29,6 +29,7 @@ static_assert(PurificationTime > 0.0f && PurifierPortalInterval > 0.0f,
 	"Purifier defense and portal interval must be positive.");
 constexpr int PurifierClustersPerWave = 4;
 constexpr float PurifierPortalExclusion = 23.0f;
+constexpr float QueenPortalClearance = 2.0f;
 constexpr float QueenBroodPodCooldown = 12.0f;
 constexpr int BroodPodsPerCast = 4;
 constexpr int BroodQuadrupeds = 8;
@@ -206,22 +207,61 @@ void Game::GeneratePurifierDefense()
 		}
 }
 
+Obstacle Game::QueenGroundFootprint() const
+{
+	return BuildMeshCollision(Control.x, Control.y, "VOID_Queen_Walk_0",
+		QueenVoidMeshScale, 0.0f, 2.0f, 3.0f);
+}
+
 void Game::SpawnPurifierPortalClusters(int wave)
 {
+	const auto queenBody = QueenGroundFootprint();
+	const float approachHalfWidth = std::max(queenBody.halfWidth, queenBody.halfHeight) + QueenPortalClearance;
+	const WorldPoint portalHalfExtents[] = {
+		VoidPortal(Control, 1, 0.0f, m_ModelLibrary, true).GroundHalfExtents(),
+		VoidPortal(Control, 2, 0.0f, m_ModelLibrary, true).GroundHalfExtents(),
+		VoidPortal(Control, 3, 0.0f, m_ModelLibrary, true).GroundHalfExtents()};
 	std::mt19937 random(m_LevelSeed ^ (0xF17A1u + wave));
 	const float half = m_FirstLevelSize * 0.5f;
 	const float fraction = std::min(1.0f, wave * PurifierPortalInterval / PurificationTime);
-	const float outer = half - 7.0f - 42.0f * fraction;
+	const float mapPlacementLimit = half - 7.0f;
+	const float outer = mapPlacementLimit - 42.0f * fraction;
 	const float inner = std::max(PurifierPortalExclusion + 6.0f, outer - 15.0f);
-	std::uniform_real_distribution<float> coordinate(-outer, outer);
+	std::uniform_real_distribution<float> coordinate(-1.0f, 1.0f);
 	std::uniform_real_distribution<float> edgeDepth(inner, outer);
 	std::uniform_real_distribution<float> edgeSide(-outer * 0.78f, outer * 0.78f);
 	std::uniform_real_distribution<float> angle(0.0f, 6.2831853f);
+	const auto clear = [&](WorldPoint point, int portalSize, float clusterSpacing) {
+		const auto extent = portalHalfExtents[portalSize - 1];
+		// The two world axes form the four straight approaches in the isometric view.
+		return std::fabs(point.x - Control.x) - extent.x >= approachHalfWidth &&
+			std::fabs(point.y - Control.y) - extent.y >= approachHalfWidth &&
+			std::hypot(point.x, point.y) >= PurifierPortalExclusion &&
+			IsFirstLevelAreaWalkable(point.x, point.y, std::max(2.5f, std::max(extent.x, extent.y))) &&
+			std::hypot(point.x - m_Player.x, point.y - m_Player.y) >= 4.0f &&
+			std::none_of(m_LevelSurvivors.begin(), m_LevelSurvivors.end(), [&](const auto& npc) {
+				return std::hypot(point.x - npc.position.x, point.y - npc.position.y) < 3.0f;
+			}) &&
+			std::none_of(m_VoidPortals.begin(), m_VoidPortals.end(), [&](const VoidPortal& portal) {
+				const auto otherExtent = portal.GroundHalfExtents();
+				const float meshSpacing = std::max(extent.x, extent.y) + std::max(otherExtent.x, otherExtent.y) + 1.0f;
+				return std::hypot(point.x - portal.position.x, point.y - portal.position.y) <
+					std::max(clusterSpacing, meshSpacing);
+			});
+	};
 	const int clusterCount = wave == 0 ? 8 : PurifierClustersPerWave;
+	constexpr int attemptsPerBand = 500;
 	for (int cluster = 0; cluster < clusterCount; ++cluster)
-		for (int attempt = 0; attempt < 1500; ++attempt)
+	{
+		const bool heavy = wave == 0 ? cluster % 2 == 1 : cluster == 0;
+		const int portalSizes[] = {heavy ? 3 : 2, 1, 1};
+		for (int attempt = 0; attempt < attemptsPerBand * 3; ++attempt)
 		{
-			WorldPoint center = {coordinate(random), coordinate(random)};
+			// Expand outward before reducing spacing between clusters in crowded waves.
+			const int band = attempt / attemptsPerBand;
+			const float searchLimit = std::min(mapPlacementLimit, outer + 22.0f * band);
+			const float clusterSpacing = wave > 0 && band == 2 ? 5.0f : 8.0f;
+			WorldPoint center = {coordinate(random) * searchLimit, coordinate(random) * searchLimit};
 			if (wave == 0)
 			{
 				const WorldPoint direction = PortalEdgeDirections[cluster / 2];
@@ -235,28 +275,19 @@ void Game::SpawnPurifierPortalClusters(int wave)
 			const WorldPoint members[] = {center,
 				{center.x + 5.5f * std::cos(heading), center.y + 5.5f * std::sin(heading)},
 				{center.x - 6.5f * std::sin(heading), center.y + 6.5f * std::cos(heading)}};
-			const auto clear = [&](WorldPoint point) {
-				return std::hypot(point.x, point.y) >= PurifierPortalExclusion &&
-					IsFirstLevelAreaWalkable(point.x, point.y, 2.5f) &&
-					std::hypot(point.x - m_Player.x, point.y - m_Player.y) >= 4.0f &&
-					std::none_of(m_LevelSurvivors.begin(), m_LevelSurvivors.end(), [&](const auto& npc) {
-						return std::hypot(point.x - npc.position.x, point.y - npc.position.y) < 3.0f;
-					}) &&
-					std::none_of(m_VoidPortals.begin(), m_VoidPortals.end(), [&](const VoidPortal& portal) {
-						return std::hypot(point.x - portal.position.x, point.y - portal.position.y) < 8.0f;
-					});
-			};
-			if (!std::all_of(std::begin(members), std::end(members), clear))
+			if (!clear(members[0], portalSizes[0], clusterSpacing) ||
+				!clear(members[1], portalSizes[1], clusterSpacing) ||
+				!clear(members[2], portalSizes[2], clusterSpacing))
 				continue;
 			for (int member = 0; member < 3; ++member)
 			{
-				const bool heavy = wave == 0 ? cluster % 2 == 1 : cluster == PurifierClustersPerWave - 1;
-				m_VoidPortals.emplace_back(members[member], member == 0 ? (heavy ? 3 : 2) : 1,
+				m_VoidPortals.emplace_back(members[member], portalSizes[member],
 					0.0f, m_ModelLibrary, true);
 				m_VoidPortals.back().clusterId = (wave == 0 ? 0 : 8 + (wave - 1) * PurifierClustersPerWave) + cluster;
 			}
 			break;
 		}
+	}
 }
 
 bool Game::IsNearPurifier() const
@@ -569,8 +600,7 @@ void Game::UpdatePurifierDefense(float dt)
 		return;
 	progress.queenReturn = 0.0f;
 	std::mt19937 random(m_LevelSeed + static_cast<unsigned int>(progress.queenEmergences));
-	const auto body = BuildMeshCollision(0.0f, 0.0f, "VOID_Queen_Walk_0",
-		QueenVoidMeshScale, 0.0f, 2.0f, 3.0f);
+	const auto body = QueenGroundFootprint();
 	const float bodyRadius = std::max(body.halfWidth, body.halfHeight);
 	const int entranceCount = static_cast<int>(std::end(PortalEdgeDirections) - std::begin(PortalEdgeDirections));
 	const int first = std::uniform_int_distribution<int>(0, entranceCount - 1)(random);
@@ -589,7 +619,7 @@ void Game::UpdatePurifierDefense(float dt)
 		if (std::hypot(candidate.x - m_Player.x, candidate.y - m_Player.y) <= bodyRadius + 1.0f ||
 			std::any_of(m_VoidPortals.begin(), m_VoidPortals.end(), [&](const VoidPortal& portal) {
 				return std::hypot(candidate.x - portal.position.x, candidate.y - portal.position.y) <
-					bodyRadius + 2.0f;
+					bodyRadius + QueenPortalClearance;
 			}))
 			continue;
 

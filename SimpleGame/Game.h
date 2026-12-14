@@ -314,6 +314,7 @@ class Game
 	void DamageCampaignDefenseDevice(float damage);
 	void DrawDefenseDeviceMesh(const char* mesh, float x, float y, float scale, float hitFlashUntil);
 	void SpawnPurifierPortalClusters(int wave);
+	Obstacle QueenGroundFootprint() const;
 	void GeneratePurifierDefense();
 	void PopulateFinaleAftermath();
 	void PopulatePlanetAftermath();
@@ -586,6 +587,7 @@ class Game
 		int MaxHealth() const { return size * 16; }
 		const char* MeshName() const;
 		float MeshScale() const;
+		WorldPoint GroundHalfExtents() const { return {hitHalfWidth, hitHalfHeight}; }
 		bool IsHitBy(const WorldPoint& start, const WorldPoint& end) const;
 		static void UpdateAll(Game& game, float deltaSeconds, bool advancedComposition);
 		static void DispatchAssault(Game& game, float deltaSeconds);
