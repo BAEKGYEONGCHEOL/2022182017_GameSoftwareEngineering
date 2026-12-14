@@ -2996,12 +2996,6 @@ void Game::HandleAttack()
 
 void Game::ResetKillProgress()
 {
-	m_CampaignFriendlyKills = 0;
-	ClearNpcHostility();
-}
-
-void Game::ClearNpcHostility()
-{
 	m_CampaignInfamyKills = 0;
 	m_CampaignRecoveryKills = 0;
 	m_CampaignHostilityWarningUntil = 0.0f;
@@ -3014,12 +3008,34 @@ void Game::ClearNpcHostility()
 
 void Game::RecordFriendlyKill()
 {
-	++m_CampaignFriendlyKills;
 	if (!NpcsHostileToPlayer() && ++m_CampaignInfamyKills == CampaignHostilityThreshold)
 	{
 		m_CampaignRecoveryKills = 0;
 		m_CampaignHostilityWarningUntil = m_TotalTime + 10.0f;
 	}
+}
+
+void Game::ApplyProjectileHit(Enemy& enemy, int damage)
+{
+	if (!enemy.active)
+		return;
+
+	const bool queen = enemy.kind == VoidKind::Queen;
+	enemy.health -= queen ? 1 : damage;
+	if (queen && enemy.health <= enemy.QueenMaxHealth() / 10)
+	{
+		// Stop subsequent hits in this same projectile update.
+		enemy.active = false;
+		enemy.moving = false;
+		enemy.healthBarUntil = 0.0f;
+		enemy.hitFlashUntil = 0.0f;
+		enemy.burrowPoseTime = 0.0f;
+		SetMessage(L"공허종 여왕이 지면 아래로 잠복합니다.", 4.0f);
+		return;
+	}
+
+	enemy.healthBarUntil = m_TotalTime + 3.0f;
+	enemy.hitFlashUntil = m_TotalTime + HitFlashDuration;
 }
 
 void Game::UpdateProjectiles(float deltaSeconds)
@@ -3153,9 +3169,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 			Enemy& enemy = m_Enemies[enemyIndex];
 			if (enemy.active && enemy.health > 0 && HitsEnemy(enemy, projectile))
 			{
-				enemy.health -= enemy.kind == VoidKind::Queen ? 1 : projectile.damage;
-				enemy.healthBarUntil = m_TotalTime + 3.0f;
-				enemy.hitFlashUntil = m_TotalTime + HitFlashDuration;
+				ApplyProjectileHit(enemy, projectile.damage);
 				remove = true;
 				if (enemy.health <= 0)
 				{
@@ -3164,7 +3178,7 @@ void Game::UpdateProjectiles(float deltaSeconds)
 						enemy.kind == VoidKind::Heavy ? 125 : 25, enemy.position);
 					if (NpcsHostileToPlayer() && ++m_CampaignRecoveryKills >= CampaignRecoveryTarget)
 					{
-						ClearNpcHostility();
+						ResetKillProgress();
 						SetMessage(L"공허종 50마리를 처치했습니다. 생존자들이 적대 태세를 해제합니다.", 5.0f);
 					}
 				}
@@ -3243,15 +3257,16 @@ void Game::UpdateProjectiles(float deltaSeconds)
 				Enemy& enemy = m_Enemies[enemyIndex];
 				if (!enemy.active || enemy.health <= 0 || !HitsEnemy(enemy, projectile))
 					continue;
-				enemy.health -= enemy.kind == VoidKind::Queen ? 1 : projectile.damage;
-				enemy.healthBarUntil = m_TotalTime + 3.0f;
-				enemy.hitFlashUntil = m_TotalTime + HitFlashDuration;
+				ApplyProjectileHit(enemy, projectile.damage);
 				remove = true;
 				if (enemy.health <= 0)
 					enemy.active = false;
-				SetMessage(enemy.health > 0 ? L"경비대원이 공허종을 공격했습니다."
-										: L"경비대원이 공허종을 제거했습니다.",
-					1.4f);
+				if (enemy.active || enemy.health <= 0)
+				{
+					SetMessage(enemy.health > 0 ? L"경비대원이 공허종을 공격했습니다."
+											: L"경비대원이 공허종을 제거했습니다.",
+						1.4f);
+				}
 			}
 			if (!remove && !projectile.friendlyNpcShot &&
 				Length(projectile.position.x - m_Player.x, projectile.position.y - m_Player.y) < 0.5f)
@@ -5388,7 +5403,7 @@ void Game::RenderInterface()
 		m_Renderer->DrawRect(0.0f, panelY, 228.0f, 48.0f, 0.04f, 0.02f, 0.035f, 0.94f);
 		m_Renderer->DrawString(-102.0f, panelY + 4.0f,
 			showRecovery ? L"공허종 처치 " + std::to_wstring(count) + L"/" + std::to_wstring(limit) :
-				L"우호 NPC 사살 " + std::to_wstring(m_CampaignFriendlyKills) + L"명" +
+				L"우호 NPC 사살 " + std::to_wstring(count) + L"명" +
 					L" (" + std::to_wstring(percent) + L"%)",
 			1.0f, 0.82f, 0.82f, 1.0f);
 		m_Renderer->DrawRect(0.0f, panelY - 13.0f, barWidth, 6.0f, 0.19f, 0.06f, 0.08f, 1.0f);

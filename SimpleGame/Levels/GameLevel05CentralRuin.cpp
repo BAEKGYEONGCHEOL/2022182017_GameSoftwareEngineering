@@ -17,7 +17,6 @@ namespace
 constexpr WorldPoint Control = {0.0f, 0.0f};
 constexpr WorldPoint PortalEdgeDirections[] = {{0,-1}, {-1,0}, {1,0}, {0,1}};
 constexpr float PurificationTime = 600.0f;
-constexpr int QueenBurrowDamageThreshold = 100;
 constexpr float QueenBurrowRecoverySeconds = 60.0f;
 constexpr float PurifierPortalInterval = 120.0f;
 constexpr int PurifierPopulationIncreasePercent = 40;
@@ -240,19 +239,7 @@ void Game::UpdatePurifierDefense(float dt)
 			}
 			return;
 		}
-		if (queen->active)
-		{
-			if (queen->health > queen->QueenMaxHealth() - QueenBurrowDamageThreshold)
-				return;
-			queen->active = false;
-			queen->moving = false;
-			queen->healthBarUntil = 0.0f;
-			queen->hitFlashUntil = 0.0f;
-			queen->burrowPoseTime = 0.0f;
-			SetMessage(L"공허종 여왕이 지면 아래로 잠복합니다.", 4.0f);
-			return;
-		}
-		if (progress.queenReturn <= 0.0f)
+		if (queen->active || progress.queenReturn <= 0.0f)
 			return;
 	}
 	if (progress.elapsed < std::max(16.0f, progress.queenReturn))

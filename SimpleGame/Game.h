@@ -283,6 +283,7 @@ class Game
 	void UpdateAsteroids(float deltaSeconds);
 	void RespawnAsteroid(Asteroid& asteroid, size_t asteroidIndex);
 	void AssignSurvivorSquads(std::vector<LevelSurvivor>& survivors);
+	void ApplyProjectileHit(Enemy& enemy, int damage);
 	void UpdateProjectiles(float deltaSeconds);
 	void InteractWithErebus();
 	void UpdateFirstLevel(float deltaSeconds);
@@ -312,14 +313,12 @@ class Game
 	WorldPoint HeliosGuardFacing(size_t survivorIndex) const;
 	void DrawCampaignGroundObjects();
 	void DrawPurifierBuilding();
-	int m_CampaignFriendlyKills = 0;
 	static constexpr int CampaignHostilityThreshold = 20;
 	static constexpr int CampaignRecoveryTarget = 50;
 	int m_CampaignInfamyKills = 0;
 	int m_CampaignRecoveryKills = 0;
 	float m_CampaignHostilityWarningUntil = 0.0f;
 	bool NpcsHostileToPlayer() const { return m_CampaignInfamyKills >= CampaignHostilityThreshold; }
-	void ClearNpcHostility();
 	void ResetKillProgress();
 	void RecordFriendlyKill();
 	struct CampaignGroundProgress
