@@ -3,8 +3,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <iterator>
 #include <random>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
 
 ShipLevelProfile Game::Level05CentralRuinProfile() const
 {
@@ -16,7 +21,7 @@ namespace
 {
 constexpr WorldPoint Control = {0.0f, 0.0f};
 constexpr WorldPoint PortalEdgeDirections[] = {{0,-1}, {-1,0}, {1,0}, {0,1}};
-constexpr float PurificationTime = 720.0f;
+constexpr float PurificationTime = 750.0f;
 constexpr float QueenBurrowRecoverySeconds = 60.0f;
 constexpr float PurifierPortalInterval = 120.0f;
 constexpr int PurifierPopulationIncreasePercent = 40;
@@ -32,12 +37,104 @@ constexpr int BroodHeavy = 1;
 constexpr int BroodlingsPerPod = BroodQuadrupeds + BroodRanged + BroodHeavy;
 constexpr float BroodPodFallSeconds = 1.5f;
 constexpr float BroodPodOpenedSeconds = 5.0f;
-constexpr float BroodSpawnRadii[] = {5.5f, 4.5f, 3.5f};
+constexpr float BroodSpawnRadii[] = {0.0f, 1.8f, 2.8f, 3.7f, 4.6f, 5.5f};
 constexpr float BroodPodMeshScale = 19.0f;
 constexpr float BroodPodTiltStep = 0.17453293f;
 constexpr const char* BroodPodSealedMesh = "VOID_BroodPod_Sealed";
 constexpr const char* BroodPodOpenedMesh = "VOID_BroodPod_Opened";
 constexpr float FullTurn = 6.2831853f;
+constexpr int FinaleRecordCount = 6;
+}
+
+void Game::PopulateFinaleAftermath()
+{
+	std::mt19937 random(m_LevelSeed ^ 0xA67E2u);
+	std::uniform_real_distribution<float> offset(0.1f, 0.9f);
+	constexpr int sectorsPerAxis = 7;
+	const float half = m_FirstLevelSize * 0.5f;
+	const float sectorWidth = (m_FirstLevelSize - 12.0f) / sectorsPerAxis;
+	const auto distance = [](WorldPoint a, WorldPoint b) {
+		return std::hypot(a.x - b.x, a.y - b.y);
+	};
+	const WorldPoint landing = BoardingPosition();
+	const auto candidate = [&](int sector) -> WorldPoint {
+		return {-half + 6.0f + (sector % sectorsPerAxis + offset(random)) * sectorWidth,
+			-half + 6.0f + (sector / sectorsPerAxis + offset(random)) * sectorWidth};
+	};
+	const auto clear = [&](WorldPoint point) {
+		return IsFirstLevelAreaWalkable(point.x, point.y, 1.0f) &&
+			distance(point, landing) >= 5.0f &&
+			distance(point, {-4.0f, -4.0f}) >= 3.0f &&
+			std::none_of(m_LevelSurvivors.begin(), m_LevelSurvivors.end(), [&](const LevelSurvivor& npc) {
+				return distance(point, npc.position) < 2.5f;
+			}) &&
+			std::none_of(m_StoryDocuments.begin(), m_StoryDocuments.end(), [&](const StoryDocument& record) {
+				return distance(point, record.position) < 3.0f;
+			});
+	};
+	const int recordSectors[] = {8, 12, 22, 26, 36, 40};
+	for (int index = 0; index < FinaleRecordCount; ++index)
+		for (int attempt = 0; attempt < 120; ++attempt)
+		{
+			const WorldPoint point = candidate(recordSectors[index]);
+			if (!clear(point))
+				continue;
+			m_StoryDocuments.push_back({point, index, false});
+			break;
+		}
+
+	const int roles[] = {LevelSurvivor::WarWearyRefugeePattern, LevelSurvivor::WarWearySoldierPattern,
+		LevelSurvivor::DisillusionedRefugeePattern, LevelSurvivor::DisillusionedSoldierPattern};
+	for (int sector = 0; sector < sectorsPerAxis * sectorsPerAxis; ++sector)
+		for (int attempt = 0; attempt < 120; ++attempt)
+		{
+			const WorldPoint point = candidate(sector);
+			if (!clear(point))
+				continue;
+			const int id = static_cast<int>(m_LevelSurvivors.size());
+			m_LevelSurvivors.push_back({point, id, false, roles[sector % 4], 3.0f, 0.0f,
+				0.0f, 0.0f, point, false, false, {0.0f, 1.0f}, -1});
+			break;
+		}
+}
+
+int Game::NearbyFinaleRecord() const
+{
+	if (m_Mode != FirstLevel || m_CurrentShip != 2 || !PurificationComplete())
+		return -1;
+	const auto record = std::find_if(m_StoryDocuments.begin(), m_StoryDocuments.end(),
+		[this](const StoryDocument& document) { return IsNear(document.position, 1.6f); });
+	return record != m_StoryDocuments.end() ? static_cast<int>(record - m_StoryDocuments.begin()) : -1;
+}
+
+void Game::ReadFinaleRecord(StoryDocument& record)
+{
+	const std::string filename = "FinaleRecord" + std::to_string(record.documentId + 1) + ".txt";
+	const char* directories[] = {"./Data/", "./SimpleGame/Data/", "../../SimpleGame/Data/"};
+	for (const char* directory : directories)
+	{
+		std::ifstream file(std::string(directory) + filename, std::ios::binary);
+		if (!file)
+			continue;
+		std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		if (text.compare(0, 3, "\xEF\xBB\xBF") == 0)
+			text.erase(0, 3);
+		const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+			static_cast<int>(text.size()), nullptr, 0);
+		if (length <= 0)
+			continue;
+		std::wstring dialogue(length, L'\0');
+		MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+			static_cast<int>(text.size()), &dialogue[0], length);
+		while (!dialogue.empty() && (dialogue.back() == L'\n' || dialogue.back() == L'\r'))
+			dialogue.pop_back();
+		if (dialogue.empty())
+			continue;
+		record.read = true;
+		SetDialogue(dialogue, record.position, 14.0f);
+		return;
+	}
+	SetMessage(L"전후 기록 파일을 열 수 없습니다.", 4.0f);
 }
 
 void Game::GeneratePurifierDefense()
@@ -183,6 +280,8 @@ bool Game::LaunchQueenBroodPods(const Enemy& queen)
 
 void Game::ChargeQueenBroodPods(const Enemy& queen, float dt)
 {
+	if (queen.QueenAppearance() < 6)
+		return;
 	auto& progress = m_CampaignGround[2];
 	progress.broodPodAttackTime = std::min(QueenBroodPodCooldown, progress.broodPodAttackTime + dt);
 	if (progress.broodPodAttackTime < QueenBroodPodCooldown || m_TotalTime < progress.broodPodRetryAt)
@@ -202,11 +301,15 @@ void Game::UpdateQueenBroodPods(float dt)
 		if (pod.age < BroodPodFallSeconds || pod.hatchlings == BroodlingsPerPod)
 			continue;
 		// Live brood counts toward later portal waves after bypassing the portal limit at impact.
-		for (int ring = 0; ring < 3 && pod.hatchlings < BroodlingsPerPod; ++ring)
-			for (int slot = 0; slot < 16 && pod.hatchlings < BroodlingsPerPod; ++slot)
+		const float startAngle = std::atan2(pod.approach.y, pod.approach.x);
+		for (float radius : BroodSpawnRadii)
+		{
+			if (pod.hatchlings == BroodlingsPerPod)
+				break;
+			const int slots = radius == 0.0f ? 1 : 16;
+			for (int slot = 0; slot < slots && pod.hatchlings < BroodlingsPerPod; ++slot)
 			{
-				const float angle = FullTurn * (slot + (ring % 2) * 0.5f) / 16.0f;
-				const float radius = BroodSpawnRadii[ring];
+				const float angle = startAngle + radius * 0.35f + FullTurn * slot / slots;
 				const WorldPoint point = {pod.landing.x + std::cos(angle) * radius,
 					pod.landing.y + std::sin(angle) * radius};
 				const int index = pod.hatchlings;
@@ -239,6 +342,7 @@ void Game::UpdateQueenBroodPods(float dt)
 				m_Enemies.push_back(brood);
 				++pod.hatchlings;
 			}
+		}
 	}
 	pods.erase(std::remove_if(pods.begin(), pods.end(), [](const auto& pod) {
 		return pod.age >= BroodPodFallSeconds + BroodPodOpenedSeconds;
@@ -432,6 +536,7 @@ void Game::UpdatePurifierDefense(float dt)
 	const int entranceCount = static_cast<int>(std::end(PortalEdgeDirections) - std::begin(PortalEdgeDirections));
 	const int first = std::uniform_int_distribution<int>(0, entranceCount - 1)(random);
 	const float edge = m_FirstLevelSize * 0.5f - bodyRadius - 2.0f;
+	const auto& purifier = progress.purifierFootprint;
 	WorldPoint point{};
 	WorldPoint facing{};
 	int entrance = -1;
@@ -441,22 +546,28 @@ void Game::UpdatePurifierDefense(float dt)
 		if (index < 0 || (offset < entranceCount && index == progress.queenEntrance))
 			continue;
 		const WorldPoint outward = PortalEdgeDirections[index];
-		for (float side : {0.0f, -4.0f, 4.0f, -8.0f, 8.0f, -12.0f, 12.0f})
+		const WorldPoint candidate = {Control.x + outward.x * edge, Control.y + outward.y * edge};
+		if (std::hypot(candidate.x - m_Player.x, candidate.y - m_Player.y) <= bodyRadius + 1.0f ||
+			std::any_of(m_VoidPortals.begin(), m_VoidPortals.end(), [&](const VoidPortal& portal) {
+				return std::hypot(candidate.x - portal.position.x, candidate.y - portal.position.y) <
+					bodyRadius + 2.0f;
+			}))
+			continue;
+
+		const float purifierEdge = outward.x != 0.0f ? purifier.halfWidth : purifier.halfHeight;
+		const float approachEnd = purifierEdge + bodyRadius + 0.5f;
+		bool clearApproach = approachEnd < edge;
+		for (float distance = edge; clearApproach && distance >= approachEnd; distance -= 0.5f)
 		{
-			const WorldPoint candidate = {outward.x * edge - outward.y * side,
-				outward.y * edge + outward.x * side};
-			if (!IsFirstLevelAreaWalkable(candidate.x, candidate.y, bodyRadius) ||
-				std::hypot(candidate.x - m_Player.x, candidate.y - m_Player.y) <= bodyRadius + 1.0f ||
-				std::any_of(m_VoidPortals.begin(), m_VoidPortals.end(), [&](const VoidPortal& portal) {
-					return std::hypot(candidate.x - portal.position.x, candidate.y - portal.position.y) <
-						bodyRadius + 2.0f;
-				}))
-				continue;
-			point = candidate;
-			facing = {-outward.x, -outward.y};
-			entrance = index;
-			break;
+			clearApproach = IsFirstLevelAreaWalkable(Control.x + outward.x * distance,
+				Control.y + outward.y * distance, bodyRadius);
 		}
+		if (!clearApproach)
+			continue;
+
+		point = candidate;
+		facing = {-outward.x, -outward.y};
+		entrance = index;
 	}
 	if (entrance < 0)
 	{

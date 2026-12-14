@@ -206,5 +206,23 @@
     <None Include="Data\VoidEliteMeshes.txt" />
     <None Include="Data\VoidMotionMeshes.txt" />
     <None Include="Data\FinaleMeshes.txt" />
+    <None Include="Data\FinaleRecord1.txt">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="Data\FinaleRecord2.txt">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="Data\FinaleRecord3.txt">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="Data\FinaleRecord4.txt">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="Data\FinaleRecord5.txt">
+      <Filter>리소스 파일</Filter>
+    </None>
+    <None Include="Data\FinaleRecord6.txt">
+      <Filter>리소스 파일</Filter>
+    </None>
   </ItemGroup>
 </Project>

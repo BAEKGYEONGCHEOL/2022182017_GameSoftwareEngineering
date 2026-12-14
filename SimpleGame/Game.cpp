@@ -387,6 +387,13 @@ enum SurvivorPattern
 
 const wchar_t* SurvivorRoleName(int pattern, bool afterVictory)
 {
+	switch (pattern)
+	{
+	case LevelSurvivor::WarWearyRefugeePattern: return L"전쟁에 지친 난민";
+	case LevelSurvivor::WarWearySoldierPattern: return L"살육에 지친 병사";
+	case LevelSurvivor::DisillusionedRefugeePattern: return L"승전에 환멸을 느낀 난민";
+	case LevelSurvivor::DisillusionedSoldierPattern: return L"전쟁의 허상을 깨달은 병사";
+	}
 	if (pattern == LevelSurvivor::VesperDirectorPattern)
 		return L"도시 책임자";
 	if (afterVictory)
@@ -415,6 +422,15 @@ const wchar_t* SurvivorRoleName(int pattern, bool afterVictory)
 
 std::wstring PostwarDialogue(int ship, const LevelSurvivor& npc)
 {
+	static const wchar_t* aftermath[][3] = {
+		{L"이 전쟁으로 얻은 게 뭐죠? 우리 집은 지도에서 사라졌어요.", L"배급소에서 돌아오는 배에 빈자리가 많더군요.", L"내일도 그 자리를 그냥 비워 둘 겁니다."},
+		{L"총을 내려놨는데 아직도 손이 저려요.", L"명령이 바뀔 때마다 어제 지키던 사람에게 총을 겨눴습니다.", L"다음 점호에는 무기 대신 돌아오지 못한 대원들의 이름을 들고 갈 겁니다."},
+		{L"수많은 사람과 생명이 죽었어요. 광장에선 승전가를 틀더군요.", L"그 방송을 끄고 실종자 이름을 한 번만 읽어 줬으면 해요.", L"공허종이 남긴 소리도 기록에 남겨 주세요. 그들도 누군가를 부르고 있었어요."},
+		{L"우리에게 먼저 발포하라고 한 사람이 오늘 승리 선언을 읽었습니다.", L"그날 무전 원본을 아직 갖고 있어요.", L"다음에 같은 명령이 내려오면, 이번에는 아무도 모른 척할 수 없게 할 겁니다."}
+	};
+	if (npc.pattern >= LevelSurvivor::WarWearyRefugeePattern &&
+		npc.pattern <= LevelSurvivor::DisillusionedSoldierPattern)
+		return aftermath[npc.pattern - LevelSurvivor::WarWearyRefugeePattern][npc.postwarLine % 3];
 	struct Exchange
 	{
 		const wchar_t* greeting;
@@ -855,6 +871,7 @@ void Game::Reset()
 {
 	m_VoidAssaultClusterRatio = 0.25f;
 	m_VoidAssaultTimer = 0.0f;
+	m_NextVoidPortal = 0;
 	m_NoctisCombatCleared = false;
 	for (GroundState& state : m_GroundStates)
 		state = {};
@@ -899,7 +916,7 @@ void Game::Reset()
 	m_ExperienceOrbs.clear();
 	m_LevelWeaponCollected = true;
 	m_ShotsFired = 0;
-	m_PlayerLevel = DebugStartingLevel;
+	m_PlayerLevel = 1;
 	m_AmmoInMagazine = MagazineCapacity();
 	m_Experience = 0;
 	m_ExperienceToNextLevel = ExperienceRequiredForNextLevel();
@@ -1022,20 +1039,11 @@ void Game::Reset()
 		for (size_t i = 0; i < m_Asteroids.size(); ++i)
 			RespawnAsteroid(m_Asteroids[i], i);
 	}
-	m_CurrentShip = 2; // Campaign level 6: the central ruin planet.
+	m_CurrentShip = 0;
 	m_TravelDestinationShip = m_CurrentShip;
-	m_Mode = FirstLevel;
-	m_Quest = ExploreErebus;
 	m_ShipPosition = FixedShipPosition(m_CurrentShip);
 	m_PreviousShipPosition = m_ShipPosition;
-	SwapGroundState(0);
 	m_GroundStates[0].visited = true;
-	GenerateCampaignGround();
-	CaptureDefenseEntry();
-	m_GroundStates[m_CurrentShip].visited = true;
-	const WorldPoint dock = FirstLevelPersonalShipDockPosition;
-	m_Player = {dock.x + 5.0f, dock.y};
-	m_LevelWeaponCollected = true;
 	RebuildMonitoringMapCache();
 	ShowEntryObjective();
 }
@@ -1596,6 +1604,7 @@ void Game::CompleteCampaign()
 		if (ship == 2)
 		{
 			PrepareLiberatedRegion(ship, m_LevelSurvivors, m_StoryDocuments);
+			PopulateFinaleAftermath();
 			continue;
 		}
 		auto& state = m_GroundStates[ship];
@@ -2587,8 +2596,11 @@ void Game::UpdateGroundCharacters(float dt)
 	if (m_PlayerHealth > 0.0f && (m_KeyPressed['e'] || m_KeyPressed['E']))
 	{
 		const int speaker = NearbyPostwarSpeaker();
+		const int finaleRecord = NearbyFinaleRecord();
 		if (IsNear(BoardingPosition(), 1.6f))
 			BeginPersonalShipTravel(DepartureDestination());
+		else if (finaleRecord >= 0)
+			ReadFinaleRecord(m_StoryDocuments[finaleRecord]);
 		else if (speaker >= 0)
 		{
 			auto& npc = (m_Mode == OnFoot ? m_TutorialSurvivors : m_LevelSurvivors)[speaker];
@@ -2770,8 +2782,8 @@ void Game::VoidCharacter::Update(Game& game, float deltaSeconds)
 		{
 			enemy.facingDirection = {dx / distance, dy / distance};
 			const float heading = std::atan2(dy, dx);
-			const int lanesPerSide = queen ? (enemy.queenRevivals >= 2 ? 2 : 1) : 0;
-			const int shotsPerLane = queen ? (enemy.queenRevivals >= 4 ? 5 : 3) : 1;
+			const int lanesPerSide = queen ? (enemy.QueenAppearance() >= 2 ? 2 : 1) : 0;
+			const int shotsPerLane = queen ? (enemy.QueenAppearance() >= 4 ? 5 : 3) : 1;
 			const float separation = lanesPerSide == 2 ? Pi / 12.0f : Pi / 6.0f;
 			for (int lane = -lanesPerSide; lane <= lanesPerSide; ++lane)
 			{
@@ -4598,6 +4610,8 @@ std::wstring Game::InteractionText() const
 		return PurificationComplete() ? L"[E] 개인 우주선 출항 · 모든 행성 자유 이동" :
 			std::wstring(L"[E] 출항 · ") + FixedShipName(destination);
 	}
+	if (NearbyFinaleRecord() >= 0)
+		return L"[E] 전후 기록 읽기";
 	const int speaker = NearbyPostwarSpeaker();
 	if (speaker >= 0)
 	{

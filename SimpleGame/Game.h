@@ -111,6 +111,7 @@ struct Enemy
 	float bodyHalfHeight = 0.0f;
 	float burrowPoseTime = -1.0f;
 	int queenRevivals = 0;
+	int QueenAppearance() const { return queenRevivals + 1; }
 	int QueenMaxHealth() const
 	{
 		return QueenBaseHealth + 50 * queenRevivals;
@@ -153,6 +154,10 @@ struct StoryDocument
 struct LevelSurvivor
 {
 	static constexpr int VesperDirectorPattern = 10;
+	static constexpr int WarWearyRefugeePattern = 11;
+	static constexpr int WarWearySoldierPattern = 12;
+	static constexpr int DisillusionedRefugeePattern = 13;
+	static constexpr int DisillusionedSoldierPattern = 14;
 	WorldPoint position;
 	int survivorId;
 	bool talked;
@@ -308,6 +313,9 @@ class Game
 	void DrawDefenseDeviceMesh(const char* mesh, float x, float y, float scale, float hitFlashUntil);
 	void SpawnPurifierPortalClusters(int wave);
 	void GeneratePurifierDefense();
+	void PopulateFinaleAftermath();
+	int NearbyFinaleRecord() const;
+	void ReadFinaleRecord(StoryDocument& record);
 	void UpdatePurifierDefense(float dt);
 	bool LaunchQueenBroodPods(const Enemy& queen);
 	void ChargeQueenBroodPods(const Enemy& queen, float dt);
@@ -608,7 +616,6 @@ class Game
 	bool m_LevelWeaponCollected;
 	int m_AmmoInMagazine;
 	int m_ShotsFired;
-	static constexpr int DebugStartingLevel = 20;
 	static constexpr int StatPointsPerLevel = 3;
 	int ExperienceRequiredForNextLevel() const;
 	int m_PlayerLevel;
